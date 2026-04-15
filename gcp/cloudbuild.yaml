@@ -1,0 +1,80 @@
+# ============================================================
+# Google Cloud Build - Fraud Detection Neural Network
+# ============================================================
+# Triggered by pushes to main branch
+# Builds Docker image, pushes to GCR, deploys to GKE
+# ============================================================
+
+steps:
+  # Step 1: Run tests
+  - name: 'python:3.10-slim'
+    entrypoint: 'bash'
+    args:
+      - '-c'
+      - |
+        pip install -r requirements.txt
+        pytest tests/ -v --tb=short -x
+    id: 'run-tests'
+
+  # Step 2: Build Docker image
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      - 'build'
+      - '--target=production'
+      - '-t'
+      - 'gcr.io/$PROJECT_ID/fraud-detection-nn:$SHORT_SHA'
+      - '-t'
+      - 'gcr.io/$PROJECT_ID/fraud-detection-nn:latest'
+      - '.'
+    id: 'build-image'
+    waitFor: ['run-tests']
+
+  # Step 3: Push Docker image to GCR
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      - 'push'
+      - 'gcr.io/$PROJECT_ID/fraud-detection-nn:$SHORT_SHA'
+    id: 'push-image'
+    waitFor: ['build-image']
+
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      - 'push'
+      - 'gcr.io/$PROJECT_ID/fraud-detection-nn:latest'
+    id: 'push-latest'
+    waitFor: ['build-image']
+
+  # Step 4: Update Kubernetes manifests with new image tag
+  - name: 'gcr.io/cloud-builders/gcloud'
+    entrypoint: 'bash'
+    args:
+      - '-c'
+      - |
+        sed -i "s|IMAGE_TAG|$SHORT_SHA|g" gcp/kubernetes/deployment.yaml
+        sed -i "s|GCR_HOSTNAME|gcr.io|g" gcp/kubernetes/deployment.yaml
+        sed -i "s|PROJECT_ID|$PROJECT_ID|g" gcp/kubernetes/deployment.yaml
+        sed -i "s|IMAGE_NAME|fraud-detection-nn|g" gcp/kubernetes/deployment.yaml
+    id: 'update-manifests'
+    waitFor: ['push-image']
+
+  # Step 5: Deploy to GKE
+  - name: 'gcr.io/cloud-builders/gke-deploy'
+    args:
+      - 'run'
+      - '--filename=gcp/kubernetes/'
+      - '--location=us-central1-a'
+      - '--cluster=fraud-detection-cluster'
+      - '--project=$PROJECT_ID'
+    id: 'deploy-gke'
+    waitFor: ['update-manifests']
+
+# Build configuration
+images:
+  - 'gcr.io/$PROJECT_ID/fraud-detection-nn:$SHORT_SHA'
+  - 'gcr.io/$PROJECT_ID/fraud-detection-nn:latest'
+
+timeout: '1200s'
+
+options:
+  machineType: 'E2_HIGHCPU_8'
+  logging: CLOUD_LOGGING_ONLY

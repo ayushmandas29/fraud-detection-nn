@@ -1,0 +1,223 @@
+# ============================================================
+# Fraud Detection Neural Network - Configuration
+# ============================================================
+
+project:
+  name: "fraud-detection-nn"
+  version: "2.1.0"
+  description: "High-Stakes Fraud Detection Neural Network"
+
+# ----------------------------------------------------------
+# Data Configuration
+# ----------------------------------------------------------
+data:
+  raw_path: "data/creditcard.csv"
+  processed_path: "data/processed/"
+  test_size: 0.2
+  validation_size: 0.15
+  random_state: 42
+  # Feature columns (V1-V28 are PCA-transformed)
+  feature_columns:
+    - "V1"
+    - "V2"
+    - "V3"
+    - "V4"
+    - "V5"
+    - "V6"
+    - "V7"
+    - "V8"
+    - "V9"
+    - "V10"
+    - "V11"
+    - "V12"
+    - "V13"
+    - "V14"
+    - "V15"
+    - "V16"
+    - "V17"
+    - "V18"
+    - "V19"
+    - "V20"
+    - "V21"
+    - "V22"
+    - "V23"
+    - "V24"
+    - "V25"
+    - "V26"
+    - "V27"
+    - "V28"
+    - "Amount"
+    - "Time"
+  target_column: "Class"
+
+# ----------------------------------------------------------
+# Preprocessing Configuration
+# ----------------------------------------------------------
+preprocessing:
+  scaling_method: "robust"  # robust, standard, minmax
+  handle_imbalance: true
+  sampling_strategy: "smote"  # smote, adasyn, random_oversample
+  smote_ratio: 0.5
+  outlier_removal: true
+  outlier_method: "iqr"  # iqr, zscore, isolation_forest
+  outlier_threshold: 3.0
+
+# ----------------------------------------------------------
+# Model Configuration
+# ----------------------------------------------------------
+model:
+  architecture: "dnn_v2"
+  input_features: 30
+  hidden_layers: [512, 256, 128, 64, 32]
+  activation: "leaky_relu"
+  output_activation: "sigmoid"
+  dropout_rate: 0.3
+  batch_normalization: true
+  l2_regularization: 0.001
+  kernel_initializer: "he_normal"
+  
+  # Focal Loss parameters (handles class imbalance)
+  focal_loss:
+    alpha: 0.75
+    gamma: 2.0
+
+# ----------------------------------------------------------
+# Training Configuration
+# ----------------------------------------------------------
+training:
+  epochs: 100
+  batch_size: 256
+  learning_rate: 0.001
+  optimizer: "adamw"
+  weight_decay: 0.0001
+  
+  # Learning rate scheduling
+  lr_schedule:
+    type: "cosine_annealing"
+    warmup_epochs: 5
+    min_lr: 0.000001
+  
+  # Early stopping
+  early_stopping:
+    enabled: true
+    patience: 10
+    min_delta: 0.0001
+    monitor: "val_auc"
+    mode: "max"
+    restore_best_weights: true
+  
+  # Class weights
+  class_weights:
+    auto_balance: true
+    fraud_weight_multiplier: 1.5
+  
+  # Checkpointing
+  checkpoint:
+    enabled: true
+    save_path: "models/checkpoints/"
+    save_best_only: true
+    monitor: "val_auc"
+
+# ----------------------------------------------------------
+# Hyperparameter Tuning Configuration
+# ----------------------------------------------------------
+tuning:
+  framework: "optuna"
+  n_trials: 50
+  timeout: 3600  # seconds
+  study_name: "fraud_detection_dnn"
+  direction: "maximize"
+  metric: "val_auc"
+  
+  # Search space
+  search_space:
+    learning_rate:
+      type: "float"
+      low: 0.00001
+      high: 0.01
+      log: true
+    batch_size:
+      type: "categorical"
+      choices: [64, 128, 256, 512]
+    dropout_rate:
+      type: "float"
+      low: 0.1
+      high: 0.5
+    n_layers:
+      type: "int"
+      low: 3
+      high: 7
+    layer_width_base:
+      type: "categorical"
+      choices: [64, 128, 256, 512]
+    l2_reg:
+      type: "float"
+      low: 0.00001
+      high: 0.01
+      log: true
+    focal_alpha:
+      type: "float"
+      low: 0.5
+      high: 0.9
+    focal_gamma:
+      type: "float"
+      low: 1.0
+      high: 3.0
+
+# ----------------------------------------------------------
+# Evaluation Configuration
+# ----------------------------------------------------------
+evaluation:
+  metrics:
+    - "accuracy"
+    - "precision"
+    - "recall"
+    - "f1_score"
+    - "auc_roc"
+    - "auc_pr"
+    - "confusion_matrix"
+    - "classification_report"
+  threshold: 0.5
+  threshold_tuning: true
+  cost_matrix:
+    false_positive_cost: 10      # Cost of flagging legitimate transaction
+    false_negative_cost: 5000    # Cost of missing a fraud (avg fraud amount)
+  reports_path: "reports/"
+
+# ----------------------------------------------------------
+# API / Deployment Configuration
+# ----------------------------------------------------------
+api:
+  host: "0.0.0.0"
+  port: 8080
+  workers: 4
+  max_batch_size: 100
+  timeout_seconds: 30
+  cors_origins:
+    - "*"
+  rate_limit:
+    enabled: true
+    requests_per_minute: 1000
+  api_key_header: "X-API-Key"
+  model_path: "models/fraud_detector_v2.1.keras"
+  scaler_path: "models/scaler.joblib"
+
+# ----------------------------------------------------------
+# Logging Configuration
+# ----------------------------------------------------------
+logging:
+  level: "INFO"
+  format: "json"
+  log_dir: "logs/"
+  enable_gcp_logging: false
+
+# ----------------------------------------------------------
+# GCP Configuration
+# ----------------------------------------------------------
+gcp:
+  project_id: "your-gcp-project-id"
+  region: "us-central1"
+  gke_cluster: "fraud-detection-cluster"
+  gcr_hostname: "gcr.io"
+  gcs_bucket: "fraud-detection-models"
+  service_account: "fraud-detector@your-project.iam.gserviceaccount.com"

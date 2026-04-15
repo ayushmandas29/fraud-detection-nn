@@ -1,0 +1,59 @@
+version: '3.8'
+
+services:
+  # ── Fraud Detection API ──────────────────────────────────
+  fraud-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: production
+    container_name: fraud-detection-api
+    ports:
+      - "8080:8080"
+    environment:
+      - ENVIRONMENT=development
+      - LOG_LEVEL=DEBUG
+      - MODEL_PATH=models/fraud_detector_v2.1.keras
+      - SCALER_PATH=models/scaler.joblib
+    volumes:
+      - ./models:/app/models:ro
+      - ./logs:/app/logs
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 4G
+        reservations:
+          cpus: '1.0'
+          memory: 2G
+    networks:
+      - fraud-network
+
+  # ── Prometheus Monitoring ────────────────────────────────
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: fraud-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./config/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    networks:
+      - fraud-network
+    depends_on:
+      fraud-api:
+        condition: service_healthy
+
+networks:
+  fraud-network:
+    driver: bridge
+
+volumes:
+  model-data:
+  log-data:

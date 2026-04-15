@@ -1,0 +1,49 @@
+# ============================================================
+# Kubernetes Service - Fraud Detection API
+# ============================================================
+apiVersion: v1
+kind: Service
+metadata:
+  name: fraud-detection-service
+  labels:
+    app: fraud-detection
+    component: api
+  annotations:
+    cloud.google.com/neg: '{"ingress": true}'
+spec:
+  type: LoadBalancer
+  selector:
+    app: fraud-detection
+    component: api
+  ports:
+    - name: http
+      protocol: TCP
+      port: 8080
+      targetPort: 8080
+  sessionAffinity: None
+  loadBalancerSourceRanges:
+    - 0.0.0.0/0  # Restrict in production
+
+---
+# ── ConfigMap ──────────────────────────────────────────────
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: fraud-detection-config
+  labels:
+    app: fraud-detection
+data:
+  project-id: "your-gcp-project-id"
+  model-version: "2.1.0"
+  log-level: "INFO"
+
+---
+# ── Service Account ───────────────────────────────────────
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: fraud-detection-sa
+  labels:
+    app: fraud-detection
+  annotations:
+    iam.gke.io/gcp-service-account: fraud-detector@your-project.iam.gserviceaccount.com
