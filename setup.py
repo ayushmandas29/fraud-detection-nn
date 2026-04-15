@@ -17,7 +17,7 @@ setup(
     description="High-Stakes Fraud Detection Neural Network",
     long_description=long_description,
     long_description_content_type="text/markdown",
-    url="https://github.com/YOUR_USERNAME/fraud-detection-nn",
+    url="https://github.com/ayushmandas29/fraud-detection-nn",
     packages=find_packages(exclude=["tests*", "scripts*"]),
     python_requires=">=3.10",
     install_requires=requirements,

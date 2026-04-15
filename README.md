@@ -1,6 +1,6 @@
 # 🛡️ High-Stakes Fraud Detection Neural Network
 
-[![CI/CD Pipeline](https://github.com/YOUR_USERNAME/fraud-detection-nn/actions/workflows/ci-cd.yml/badge.svg)](https://github.com/YOUR_USERNAME/fraud-detection-nn/actions/workflows/ci-cd.yml)
+[![CI/CD Pipeline](https://github.com/ayushmandas29/fraud-detection-nn/actions/workflows/ci-cd.yml/badge.svg)](https://github.com/ayushmandas29/fraud-detection-nn/actions/workflows/ci-cd.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![Docker](https://img.shields.io/badge/docker-ready-blue.svg)](https://www.docker.com/)
 [![GCP](https://img.shields.io/badge/GCP-deployed-green.svg)](https://cloud.google.com/)
@@ -78,7 +78,7 @@ Automated via **Optuna** with Bayesian optimization:
 
 ```bash
 # Clone the repository
-git clone https://github.com/YOUR_USERNAME/fraud-detection-nn.git
+git clone https://github.com/ayushmandas29/fraud-detection-nn.git
 cd fraud-detection-nn
 
 # Create virtual environment
