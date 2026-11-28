@@ -13,6 +13,7 @@ project:
 data:
   raw_path: "data/creditcard.csv"
   processed_path: "data/processed/"
+  split_strategy: "temporal"  # temporal (chronological) or stratified
   test_size: 0.2
   validation_size: 0.15
   random_state: 42
@@ -55,11 +56,11 @@ data:
 # ----------------------------------------------------------
 preprocessing:
   scaling_method: "robust"  # robust, standard, minmax
-  handle_imbalance: true
-  sampling_strategy: "smote"  # smote, adasyn, random_oversample
+  handle_imbalance: false   # using Focal Loss as single imbalance mechanism
+  sampling_strategy: "smote"  # smote, adasyn, random_oversample (when handle_imbalance=true)
   smote_ratio: 0.5
-  outlier_removal: true
-  outlier_method: "iqr"  # iqr, zscore, isolation_forest
+  outlier_removal: false    # ablation: disabled by default to avoid losing tail fraud signals
+  outlier_method: "iqr"     # iqr, zscore
   outlier_threshold: 3.0
 
 # ----------------------------------------------------------
@@ -91,7 +92,7 @@ training:
   optimizer: "adamw"
   weight_decay: 0.0001
   
-  # Learning rate scheduling
+  # Learning rate scheduling (single scheduler to avoid conflict)
   lr_schedule:
     type: "cosine_annealing"
     warmup_epochs: 5
@@ -102,21 +103,21 @@ training:
     enabled: true
     patience: 10
     min_delta: 0.0001
-    monitor: "val_auc"
+    monitor: "val_auc_pr"
     mode: "max"
     restore_best_weights: true
   
-  # Class weights
+  # Class weights (disabled when using Focal Loss)
   class_weights:
-    auto_balance: true
-    fraud_weight_multiplier: 1.5
+    auto_balance: false
+    fraud_weight_multiplier: 1.0
   
   # Checkpointing
   checkpoint:
     enabled: true
-    save_path: "models/checkpoints/"
+    save_path: "models/checkpoints/best.keras"
     save_best_only: true
-    monitor: "val_auc"
+    monitor: "val_auc_pr"
 
 # ----------------------------------------------------------
 # Hyperparameter Tuning Configuration
@@ -127,7 +128,7 @@ tuning:
   timeout: 3600  # seconds
   study_name: "fraud_detection_dnn"
   direction: "maximize"
-  metric: "val_auc"
+  metric: "val_auc_pr"
   
   # Search space
   search_space:
@@ -175,13 +176,15 @@ evaluation:
     - "f1_score"
     - "auc_roc"
     - "auc_pr"
+    - "brier_score"
     - "confusion_matrix"
     - "classification_report"
   threshold: 0.5
   threshold_tuning: true
+  threshold_path: "reports/threshold.json"
   cost_matrix:
-    false_positive_cost: 10      # Cost of flagging legitimate transaction
-    false_negative_cost: 5000    # Cost of missing a fraud (avg fraud amount)
+    false_positive_cost: 10      # Estimated cost of manual review / customer friction ($)
+    false_negative_cost: 122     # Avg fraud transaction amount in dataset (~$122)
   reports_path: "reports/"
 
 # ----------------------------------------------------------
@@ -190,11 +193,14 @@ evaluation:
 api:
   host: "0.0.0.0"
   port: 8080
-  workers: 4
+  workers: 1  # 1 worker per container to optimize TF memory; scale horizontally
   max_batch_size: 100
   timeout_seconds: 30
+  threshold_path: "reports/threshold.json"
+  metadata_path: "models/training_metadata.json"
   cors_origins:
-    - "*"
+    - "http://localhost:3000"
+    - "http://localhost:8080"
   rate_limit:
     enabled: true
     requests_per_minute: 1000

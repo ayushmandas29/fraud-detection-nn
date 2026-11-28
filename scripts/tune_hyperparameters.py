@@ -82,6 +82,7 @@ def main():
     # Save results
     os.makedirs("reports", exist_ok=True)
     tuner.save_study("reports/tuning_results.json")
+    tuner.save_best_params_yaml("config/best_params.yaml")
 
     # Train final model with best params
     logger.info("\n" + "=" * 60)
@@ -99,7 +100,7 @@ def main():
 
     class_weights = network.get_class_weights(
         y_train,
-        {"class_weights": {"auto_balance": True, "fraud_weight_multiplier": 1.5}},
+        {"class_weights": {"auto_balance": False}},
     )
 
     import tensorflow as tf
@@ -111,7 +112,7 @@ def main():
         class_weight=class_weights,
         callbacks=[
             tf.keras.callbacks.EarlyStopping(
-                monitor="val_auc", patience=10,
+                monitor="val_auc_pr", patience=10,
                 restore_best_weights=True, mode="max",
             ),
         ],
@@ -123,8 +124,8 @@ def main():
     network.save("models/fraud_detector_v2.1.keras")
     preprocessor.save_scaler("models/scaler.joblib")
 
-    best_auc = max(history.history.get("val_auc", [0]))
-    logger.info(f"\n✅ Best model saved with val_auc={best_auc:.6f}")
+    best_auc_pr = max(history.history.get("val_auc_pr", [0]))
+    logger.info(f"\n✅ Best model saved with val_auc_pr={best_auc_pr:.6f}")
     logger.info(f"Best params: {best_params}")
 
     return 0

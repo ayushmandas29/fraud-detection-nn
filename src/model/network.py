@@ -4,6 +4,7 @@ Implements a configurable DNN with Focal Loss, batch normalization,
 dropout regularization, and cosine annealing learning rate schedule.
 """
 
+import os
 import logging
 from typing import Dict, Any, Optional, List
 
@@ -86,7 +87,10 @@ class CosineAnnealingSchedule(callbacks.Callback):
                 1 + np.cos(np.pi * progress)
             )
 
-        tf.keras.backend.set_value(self.model.optimizer.learning_rate, lr)
+        if hasattr(self.model.optimizer.learning_rate, "assign"):
+            self.model.optimizer.learning_rate.assign(lr)
+        else:
+            tf.keras.backend.set_value(self.model.optimizer.learning_rate, lr)
 
         if epoch % 10 == 0:
             logger.info(f"Epoch {epoch}: learning rate = {lr:.8f}")
@@ -263,27 +267,44 @@ class FraudDetectionNetwork:
         # Model checkpoint
         ckpt_config = training_config.get("checkpoint", {})
         if ckpt_config.get("enabled", True):
+            save_path = ckpt_config.get(
+                "save_path", "models/checkpoints/best.keras"
+            )
+            if save_path.endswith("/") or save_path.endswith("\\") or (os.path.exists(save_path) and os.path.isdir(save_path)):
+                save_path = os.path.join(save_path, "best.keras")
+            os.makedirs(os.path.dirname(os.path.abspath(save_path)), exist_ok=True)
+
             cb_list.append(
                 callbacks.ModelCheckpoint(
-                    filepath=ckpt_config.get(
-                        "save_path", "models/checkpoints/best_model.keras"
-                    ),
-                    monitor=ckpt_config.get("monitor", "val_auc"),
+                    filepath=save_path,
+                    monitor=ckpt_config.get("monitor", "val_auc_pr"),
                     save_best_only=ckpt_config.get("save_best_only", True),
                     mode="max",
                     verbose=1,
                 )
             )
 
-        # Cosine annealing LR schedule
+        # Learning rate schedule (mutually exclusive to avoid conflict)
         lr_config = training_config.get("lr_schedule", {})
-        if lr_config.get("type") == "cosine_annealing":
+        lr_type = lr_config.get("type", "cosine_annealing")
+
+        if lr_type == "cosine_annealing":
             cb_list.append(
                 CosineAnnealingSchedule(
                     initial_lr=training_config.get("learning_rate", 0.001),
                     min_lr=lr_config.get("min_lr", 1e-6),
                     warmup_epochs=lr_config.get("warmup_epochs", 5),
                     total_epochs=training_config.get("epochs", 100),
+                )
+            )
+        elif lr_type == "reduce_on_plateau":
+            cb_list.append(
+                callbacks.ReduceLROnPlateau(
+                    monitor="val_loss",
+                    factor=lr_config.get("factor", 0.5),
+                    patience=lr_config.get("patience", 5),
+                    min_lr=lr_config.get("min_lr", 1e-7),
+                    verbose=1,
                 )
             )
 
@@ -296,18 +317,7 @@ class FraudDetectionNetwork:
             )
         )
 
-        # Reduce LR on plateau (backup scheduler)
-        cb_list.append(
-            callbacks.ReduceLROnPlateau(
-                monitor="val_loss",
-                factor=0.5,
-                patience=5,
-                min_lr=1e-7,
-                verbose=1,
-            )
-        )
-
-        logger.info(f"Created {len(cb_list)} training callbacks")
+        logger.info(f"Created {len(cb_list)} training callbacks (LR scheduler: {lr_type})")
         return cb_list
 
     def get_class_weights(
@@ -317,6 +327,8 @@ class FraudDetectionNetwork:
     ) -> Optional[Dict[int, float]]:
         """
         Compute class weights for imbalanced training.
+        When using Focal Loss, auto_balance defaults to False to prevent
+        double-compensating for class imbalance.
 
         Args:
             y_train: Training labels.
@@ -326,7 +338,8 @@ class FraudDetectionNetwork:
             Dictionary mapping class indices to weights, or None.
         """
         cw_config = training_config.get("class_weights", {})
-        if not cw_config.get("auto_balance", True):
+        if not cw_config.get("auto_balance", False):
+            logger.info("Class weights disabled (using Focal Loss for imbalance).")
             return None
 
         n_samples = len(y_train)
@@ -365,12 +378,13 @@ class FraudDetectionNetwork:
         self.model.save(filepath)
         logger.info(f"Model saved to {filepath}")
 
-    def load(self, filepath: str) -> keras.Model:
+    def load(self, filepath: str, compile: bool = False) -> keras.Model:
         """
         Load a previously saved model.
 
         Args:
             filepath: Path to saved model.
+            compile: Whether to compile the model after loading. Defaults to False for inference.
 
         Returns:
             Loaded Keras model.
@@ -382,8 +396,9 @@ class FraudDetectionNetwork:
                     alpha=self.focal_alpha, gamma=self.focal_gamma
                 )
             },
+            compile=compile,
         )
-        logger.info(f"Model loaded from {filepath}")
+        logger.info(f"Model loaded from {filepath} (compile={compile})")
         return self.model
 
     @staticmethod

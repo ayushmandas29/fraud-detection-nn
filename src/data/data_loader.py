@@ -34,6 +34,7 @@ class DataLoader:
         self.test_size = config.get("test_size", 0.2)
         self.val_size = config.get("validation_size", 0.15)
         self.random_state = config.get("random_state", 42)
+        self.split_strategy = config.get("split_strategy", "temporal")
         self.feature_columns = config.get("feature_columns", None)
         self.target_column = config.get("target_column", "Class")
 
@@ -119,7 +120,8 @@ class DataLoader:
         y: pd.Series,
     ) -> Dict[str, Tuple[np.ndarray, np.ndarray]]:
         """
-        Split data into train, validation, and test sets with stratification.
+        Split data into train, validation, and test sets.
+        Supports both temporal splitting (chronological order) and stratified random splitting.
 
         Args:
             X: Feature matrix.
@@ -130,41 +132,69 @@ class DataLoader:
             a tuple of (X, y) arrays.
         """
         logger.info(
-            f"Splitting data: test={self.test_size}, "
+            f"Splitting data ({self.split_strategy}): test={self.test_size}, "
             f"val={self.val_size}, seed={self.random_state}"
         )
 
-        # First split: train+val vs test
-        X_temp, X_test, y_temp, y_test = train_test_split(
-            X,
-            y,
-            test_size=self.test_size,
-            random_state=self.random_state,
-            stratify=y,
-        )
+        if self.split_strategy == "temporal":
+            # If 'Time' feature exists in X or as index, ensure chronological ordering
+            if "Time" in X.columns:
+                sort_indices = np.argsort(X["Time"].values)
+                X_ordered = X.iloc[sort_indices]
+                y_ordered = y.iloc[sort_indices]
+            else:
+                X_ordered = X
+                y_ordered = y
 
-        # Second split: train vs val (from remaining data)
-        val_ratio = self.val_size / (1 - self.test_size)
-        X_train, X_val, y_train, y_val = train_test_split(
-            X_temp,
-            y_temp,
-            test_size=val_ratio,
-            random_state=self.random_state,
-            stratify=y_temp,
-        )
+            n = len(X_ordered)
+            n_test = int(n * self.test_size)
+            n_val = int(n * self.val_size)
+            n_train = n - n_val - n_test
 
-        splits = {
-            "train": (X_train.values, y_train.values),
-            "val": (X_val.values, y_val.values),
-            "test": (X_test.values, y_test.values),
-        }
+            X_train = X_ordered.iloc[:n_train]
+            y_train = y_ordered.iloc[:n_train]
+            X_val = X_ordered.iloc[n_train:n_train + n_val]
+            y_val = y_ordered.iloc[n_train:n_train + n_val]
+            X_test = X_ordered.iloc[n_train + n_val:]
+            y_test = y_ordered.iloc[n_train + n_val:]
+
+            splits = {
+                "train": (X_train.values, y_train.values),
+                "val": (X_val.values, y_val.values),
+                "test": (X_test.values, y_test.values),
+            }
+        else:
+            # Stratified random split
+            X_temp, X_test, y_temp, y_test = train_test_split(
+                X,
+                y,
+                test_size=self.test_size,
+                random_state=self.random_state,
+                stratify=y,
+            )
+
+            val_ratio = self.val_size / (1 - self.test_size)
+            X_train, X_val, y_train, y_val = train_test_split(
+                X_temp,
+                y_temp,
+                test_size=val_ratio,
+                random_state=self.random_state,
+                stratify=y_temp,
+            )
+
+            splits = {
+                "train": (X_train.values, y_train.values),
+                "val": (X_val.values, y_val.values),
+                "test": (X_test.values, y_test.values),
+            }
 
         for name, (X_split, y_split) in splits.items():
             fraud_count = int(y_split.sum())
             total = len(y_split)
+            fraud_pct = (fraud_count / total * 100) if total > 0 else 0.0
             logger.info(
                 f"  {name}: {total} samples "
-                f"({fraud_count} fraud, {total - fraud_count} legitimate)"
+                f"({fraud_count} fraud [{fraud_pct:.3f}%], {total - fraud_count} legitimate)"
             )
 
         return splits

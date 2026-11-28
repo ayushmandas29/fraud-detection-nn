@@ -85,6 +85,30 @@ def main():
     config = load_config(args.config)
     logger.info(f"Configuration loaded from {args.config}")
 
+    # Optionally overlay tuned hyperparameters if available
+    best_params_path = "config/best_params.yaml"
+    if os.path.exists(best_params_path):
+        try:
+            with open(best_params_path, "r") as f:
+                tuned_data = yaml.safe_load(f)
+                best_params = tuned_data.get("best_params", {})
+                if best_params:
+                    logger.info(f"Applying Optuna best_params from {best_params_path}")
+                    if "learning_rate" in best_params:
+                        config["training"]["learning_rate"] = best_params["learning_rate"]
+                    if "batch_size" in best_params:
+                        config["training"]["batch_size"] = best_params["batch_size"]
+                    if "dropout_rate" in best_params:
+                        config["model"]["dropout_rate"] = best_params["dropout_rate"]
+                    if "l2_reg" in best_params:
+                        config["model"]["l2_regularization"] = best_params["l2_reg"]
+                    if "focal_alpha" in best_params:
+                        config["model"]["focal_loss"]["alpha"] = best_params["focal_alpha"]
+                    if "focal_gamma" in best_params:
+                        config["model"]["focal_loss"]["gamma"] = best_params["focal_gamma"]
+        except Exception as e:
+            logger.warning(f"Could not load best_params from {best_params_path}: {e}")
+
     # Create trainer and run
     trainer = Trainer(config)
     metadata = trainer.run(
@@ -98,10 +122,12 @@ def main():
     logger.info("\n" + "=" * 60)
     logger.info("📊 TRAINING SUMMARY")
     logger.info("=" * 60)
-    logger.info(f"  Best Val AUC:   {results.get('best_val_auc', 'N/A')}")
-    logger.info(f"  Best Epoch:     {results.get('best_epoch', 'N/A')}")
-    logger.info(f"  Training Time:  {results.get('training_time_seconds', 'N/A')}s")
-    logger.info(f"  Total Pipeline: {metadata.get('total_pipeline_time', 'N/A')}s")
+    logger.info(f"  Best Val AUC-PR:  {results.get('best_val_auc_pr', 'N/A')}")
+    logger.info(f"  Best Val AUC-ROC: {results.get('best_val_auc_roc', 'N/A')}")
+    logger.info(f"  Optimal Threshold:{results.get('optimal_threshold', 'N/A')}")
+    logger.info(f"  Best Epoch:       {results.get('best_epoch', 'N/A')}")
+    logger.info(f"  Training Time:    {results.get('training_time_seconds', 'N/A')}s")
+    logger.info(f"  Total Pipeline:   {metadata.get('total_pipeline_time', 'N/A')}s")
     logger.info("=" * 60)
 
     return 0

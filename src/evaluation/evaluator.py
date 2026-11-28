@@ -21,6 +21,7 @@ from sklearn.metrics import (
     classification_report,
     precision_recall_curve,
     roc_curve,
+    brier_score_loss,
 )
 
 logger = logging.getLogger(__name__)
@@ -45,25 +46,66 @@ class ModelEvaluator:
         self.config = config
         self.threshold = config.get("threshold", 0.5)
         self.threshold_tuning = config.get("threshold_tuning", True)
+        self.threshold_path = config.get("threshold_path", "reports/threshold.json")
         self.cost_matrix = config.get("cost_matrix", {
             "false_positive_cost": 10,
-            "false_negative_cost": 5000,
+            "false_negative_cost": 122,  # realistic placeholder (~avg fraud transaction amount)
         })
         self.reports_path = config.get("reports_path", "reports/")
+
+    def tune_threshold_on_validation(
+        self,
+        y_val: np.ndarray,
+        y_val_proba: np.ndarray,
+        save_path: Optional[str] = None,
+    ) -> float:
+        """
+        Tune decision threshold strictly on validation data to prevent data leakage.
+        
+        Args:
+            y_val: Validation true labels.
+            y_val_proba: Model predicted probabilities on validation set.
+            save_path: Optional path to save reports/threshold.json.
+
+        Returns:
+            Optimal threshold minimizing total expected cost.
+        """
+        best_t = self._find_optimal_threshold(y_val, y_val_proba)
+        self.threshold = best_t
+        logger.info(f"Threshold tuned on validation set: {self.threshold:.4f}")
+
+        out_path = save_path or self.threshold_path
+        if out_path:
+            os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+            with open(out_path, "w") as f:
+                json.dump({
+                    "threshold": round(self.threshold, 4),
+                    "tuned_on": "validation",
+                    "metric": "cost_minimization",
+                    "fp_cost": self.cost_matrix["false_positive_cost"],
+                    "fn_cost": self.cost_matrix["false_negative_cost"],
+                }, f, indent=2)
+            logger.info(f"Optimal threshold saved to {out_path}")
+
+        return self.threshold
 
     def evaluate(
         self,
         model,
         X_test: np.ndarray,
         y_test: np.ndarray,
+        threshold: Optional[float] = None,
     ) -> Dict[str, Any]:
         """
         Run full evaluation suite on the model.
+        The decision threshold is applied without re-tuning on the test set.
 
         Args:
-            model: Trained Keras model.
+            model: Trained Keras model or scikit-learn model.
             X_test: Test feature matrix.
             y_test: True test labels.
+            threshold: Optional override for decision threshold. If None,
+                       loads from threshold_path if it exists, otherwise uses self.threshold.
 
         Returns:
             Dictionary with all evaluation metrics and reports.
@@ -73,20 +115,28 @@ class ModelEvaluator:
         logger.info("=" * 60)
 
         # Get predictions
-        y_pred_proba = model.predict(X_test, verbose=0).flatten()
+        if hasattr(model, "predict_proba"):
+            y_pred_proba = model.predict_proba(X_test)[:, 1]
+        else:
+            y_pred_proba = model.predict(X_test, verbose=0).flatten()
 
-        # Tune threshold if enabled
-        if self.threshold_tuning:
-            self.threshold = self._find_optimal_threshold(
-                y_test, y_pred_proba
-            )
-            logger.info(f"Optimal threshold: {self.threshold:.4f}")
+        # Load threshold from file or parameter (never tune on test set)
+        if threshold is not None:
+            self.threshold = threshold
+        elif os.path.exists(self.threshold_path):
+            try:
+                with open(self.threshold_path, "r") as f:
+                    data = json.load(f)
+                    self.threshold = float(data.get("threshold", self.threshold))
+                    logger.info(f"Loaded decision threshold from {self.threshold_path}: {self.threshold:.4f}")
+            except Exception as e:
+                logger.warning(f"Could not load threshold from {self.threshold_path}: {e}")
 
         y_pred = (y_pred_proba >= self.threshold).astype(int)
 
         # Compute metrics
         results = {}
-        results["threshold"] = self.threshold
+        results["threshold"] = float(self.threshold)
         results["classification_metrics"] = self._compute_classification_metrics(
             y_test, y_pred, y_pred_proba
         )
@@ -99,6 +149,11 @@ class ModelEvaluator:
         results["classification_report"] = classification_report(
             y_test, y_pred, target_names=["Legitimate", "Fraud"]
         )
+
+        # Log results
+        self._log_results(results)
+
+        return results
 
         # Log results
         self._log_results(results)
@@ -119,6 +174,7 @@ class ModelEvaluator:
             "f1_score": float(f1_score(y_true, y_pred, zero_division=0)),
             "auc_roc": float(roc_auc_score(y_true, y_pred_proba)),
             "auc_pr": float(average_precision_score(y_true, y_pred_proba)),
+            "brier_score": float(brier_score_loss(y_true, y_pred_proba)),
         }
 
         # Specificity (true negative rate)
@@ -151,10 +207,9 @@ class ModelEvaluator:
         y_pred: np.ndarray,
     ) -> Dict[str, Any]:
         """
-        Compute cost-sensitive analysis.
-        
-        Estimates the financial impact of model predictions using
-        configurable cost matrix for false positives and false negatives.
+        Compute cost-sensitive analysis for the evaluated dataset.
+        Financial impact uses configurable cost matrix for false positives and false negatives.
+        No unverified annual extrapolation multipliers are applied.
         """
         tn, fp, fn, tp = confusion_matrix(y_true, y_pred).ravel()
 
@@ -165,15 +220,11 @@ class ModelEvaluator:
         total_fn_cost = int(fn) * fn_cost
         total_cost = total_fp_cost + total_fn_cost
 
-        # Savings vs no model (all transactions pass)
+        # Savings vs no model (baseline where all transactions pass without interception)
         total_fraud = int(y_true.sum())
         no_model_cost = total_fraud * fn_cost
         savings = no_model_cost - total_cost
-        savings_pct = (savings / no_model_cost * 100) if no_model_cost > 0 else 0
-
-        # Annualized projection (assuming test set represents ~1% of annual data)
-        annual_multiplier = 100
-        projected_annual_savings = savings * annual_multiplier
+        savings_pct = (savings / no_model_cost * 100) if no_model_cost > 0 else 0.0
 
         return {
             "false_positive_cost_per_event": fp_cost,
@@ -184,7 +235,6 @@ class ModelEvaluator:
             "cost_without_model": no_model_cost,
             "savings": savings,
             "savings_percentage": round(savings_pct, 2),
-            "projected_annual_savings": projected_annual_savings,
         }
 
     def _find_optimal_threshold(
@@ -194,11 +244,9 @@ class ModelEvaluator:
     ) -> float:
         """
         Find the optimal classification threshold.
-        
-        Optimizes the threshold by minimizing total cost (considering
-        both false positives and false negatives).
+        Optimizes the threshold by minimizing total cost on the given split.
         """
-        thresholds = np.arange(0.1, 0.9, 0.01)
+        thresholds = np.linspace(0.01, 0.99, 100)
         best_threshold = 0.5
         min_cost = float("inf")
 
@@ -235,6 +283,7 @@ class ModelEvaluator:
         logger.info(f"  F1 Score:    {metrics['f1_score']:.4f}")
         logger.info(f"  AUC-ROC:     {metrics['auc_roc']:.4f}")
         logger.info(f"  AUC-PR:      {metrics['auc_pr']:.4f}")
+        logger.info(f"  Brier Score: {metrics.get('brier_score', 0.0):.4f}")
 
         logger.info("\n📋 Confusion Matrix:")
         logger.info(f"  True Negatives:  {cm['true_negatives']:,}")
@@ -247,9 +296,6 @@ class ModelEvaluator:
         logger.info(f"  FN Cost (total): ${cost['total_false_negative_cost']:,.0f}")
         logger.info(f"  Total Cost:      ${cost['total_cost']:,.0f}")
         logger.info(f"  Savings:         ${cost['savings']:,.0f} ({cost['savings_percentage']:.1f}%)")
-        logger.info(
-            f"  Projected Annual Savings: ${cost['projected_annual_savings']:,.0f}"
-        )
 
         logger.info(f"\n{results['classification_report']}")
 

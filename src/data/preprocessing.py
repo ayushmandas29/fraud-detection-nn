@@ -10,8 +10,6 @@ from typing import Tuple, Optional, Dict, Any
 import numpy as np
 import joblib
 from sklearn.preprocessing import RobustScaler, StandardScaler, MinMaxScaler
-from imblearn.over_sampling import SMOTE, ADASYN, RandomOverSampler
-from imblearn.pipeline import Pipeline as ImbPipeline
 
 logger = logging.getLogger(__name__)
 
@@ -22,20 +20,14 @@ class DataPreprocessor:
     
     Handles:
     - Feature scaling (Robust, Standard, MinMax)
-    - Class imbalance via oversampling (SMOTE, ADASYN)
-    - Outlier detection and removal
+    - Class imbalance via oversampling (optional, lazy-loaded)
+    - Outlier detection and removal (optional, legitimate class only)
     """
 
     SCALERS = {
         "robust": RobustScaler,
         "standard": StandardScaler,
         "minmax": MinMaxScaler,
-    }
-
-    SAMPLERS = {
-        "smote": SMOTE,
-        "adasyn": ADASYN,
-        "random_oversample": RandomOverSampler,
     }
 
     def __init__(self, config: Dict[str, Any]):
@@ -200,6 +192,8 @@ class DataPreprocessor:
     ) -> Tuple[np.ndarray, np.ndarray]:
         """
         Handle class imbalance using oversampling techniques.
+        Note: When using Focal Loss, handle_imbalance can be set to False
+        to avoid synthetic sample artifacts and compounding imbalance mechanisms.
 
         Args:
             X: Feature matrix.
@@ -209,13 +203,28 @@ class DataPreprocessor:
             Tuple of (resampled X, resampled y).
         """
         if not self.handle_imbalance:
+            logger.info("Imbalance handling in preprocessor disabled (handled via model loss/weights)")
             return X, y
 
-        sampler_class = self.SAMPLERS.get(self.sampling_strategy)
+        try:
+            from imblearn.over_sampling import SMOTE, ADASYN, RandomOverSampler
+            samplers = {
+                "smote": SMOTE,
+                "adasyn": ADASYN,
+                "random_oversample": RandomOverSampler,
+            }
+        except ImportError:
+            raise ImportError(
+                "imbalanced-learn is required for SMOTE/ADASYN oversampling. "
+                "Install it with 'pip install imbalanced-learn' or set "
+                "handle_imbalance: false to rely on Focal Loss."
+            )
+
+        sampler_class = samplers.get(self.sampling_strategy)
         if sampler_class is None:
             raise ValueError(
                 f"Unknown sampling strategy: {self.sampling_strategy}. "
-                f"Options: {list(self.SAMPLERS.keys())}"
+                f"Options: {list(samplers.keys())}"
             )
 
         logger.info(
@@ -230,7 +239,6 @@ class DataPreprocessor:
             sampler = sampler_class(
                 sampling_strategy=self.smote_ratio,
                 random_state=42,
-                n_jobs=-1,
             )
         else:
             sampler = sampler_class(

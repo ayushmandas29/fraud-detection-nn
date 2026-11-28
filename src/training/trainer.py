@@ -17,6 +17,7 @@ import tensorflow as tf
 from src.data.data_loader import DataLoader
 from src.data.preprocessing import DataPreprocessor
 from src.model.network import FraudDetectionNetwork
+from src.evaluation.evaluator import ModelEvaluator
 
 logger = logging.getLogger(__name__)
 
@@ -72,25 +73,21 @@ class Trainer:
 
         if use_synthetic:
             logger.info("Using synthetic data for training")
+            import pandas as pd
+            n_features = self.model_config.get("input_features", 30)
             X, y = DataLoader.generate_synthetic_data(
                 n_samples=50000,
-                n_features=self.model_config.get("input_features", 30),
+                n_features=n_features,
                 fraud_ratio=0.017,
             )
-            # Manual split for synthetic data
-            from sklearn.model_selection import train_test_split
-
-            X_temp, X_test, y_temp, y_test = train_test_split(
-                X, y, test_size=0.2, random_state=42, stratify=y
-            )
-            X_train, X_val, y_train, y_val = train_test_split(
-                X_temp, y_temp, test_size=0.1875, random_state=42, stratify=y_temp
-            )
-            splits = {
-                "train": (X_train, y_train),
-                "val": (X_val, y_val),
-                "test": (X_test, y_test),
-            }
+            cols = [f"V{i}" for i in range(1, n_features - 1)] + ["Amount", "Time"] if n_features >= 30 else [f"V{i}" for i in range(1, n_features + 1)]
+            if len(cols) < n_features:
+                cols = [f"feat_{i}" for i in range(n_features)]
+            df_synth = pd.DataFrame(X, columns=cols[:n_features])
+            if "Time" in df_synth.columns:
+                df_synth["Time"] = np.sort(np.random.uniform(0, 172800, len(df_synth)))
+            # Respect configured data split strategy (temporal or stratified)
+            splits = self.data_loader.split_data(df_synth, pd.Series(y))
         else:
             splits = self.data_loader.load_and_split(data_path)
 
@@ -160,9 +157,11 @@ class Trainer:
 
         # Ensure checkpoint directory exists
         ckpt_path = self.training_config.get("checkpoint", {}).get(
-            "save_path", "models/checkpoints/"
+            "save_path", "models/checkpoints/best.keras"
         )
-        os.makedirs(os.path.dirname(ckpt_path), exist_ok=True)
+        if ckpt_path.endswith("/") or ckpt_path.endswith("\\") or (os.path.exists(ckpt_path) and os.path.isdir(ckpt_path)):
+            ckpt_path = os.path.join(ckpt_path, "best.keras")
+        os.makedirs(os.path.dirname(os.path.abspath(ckpt_path)), exist_ok=True)
 
         # Train
         start_time = time.time()
@@ -180,23 +179,35 @@ class Trainer:
 
         training_time = time.time() - start_time
 
+        # Evaluate on validation set to find and save optimal threshold
+        evaluator = ModelEvaluator(self.config.get("evaluation", {}))
+        val_preds_proba = self.network.model.predict(X_val, verbose=0).flatten()
+        optimal_threshold = evaluator.tune_threshold_on_validation(
+            y_val, val_preds_proba, save_path="reports/threshold.json"
+        )
+
         # Log training results
-        best_epoch = np.argmax(self.history.history.get("val_auc", [0]))
-        best_val_auc = self.history.history.get("val_auc", [0])[best_epoch]
+        best_epoch_pr = int(np.argmax(self.history.history.get("val_auc_pr", [0])))
+        best_val_auc_pr = float(self.history.history.get("val_auc_pr", [0])[best_epoch_pr])
+        best_val_auc_roc = float(self.history.history.get("val_auc", [0])[best_epoch_pr])
 
         self.training_metadata["training_results"] = {
             "total_epochs": len(self.history.history["loss"]),
-            "best_epoch": int(best_epoch),
-            "best_val_auc": float(best_val_auc),
+            "best_epoch": best_epoch_pr,
+            "best_val_auc_pr": best_val_auc_pr,
+            "best_val_auc_roc": best_val_auc_roc,
+            "optimal_threshold": float(optimal_threshold),
             "final_train_loss": float(self.history.history["loss"][-1]),
             "final_val_loss": float(self.history.history["val_loss"][-1]),
             "training_time_seconds": round(training_time, 2),
-            "timestamp": datetime.now().isoformat(),
+            "timestamp": datetime.utcnow().isoformat() + "Z",
         }
 
         logger.info(f"\nTraining completed in {training_time:.1f}s")
-        logger.info(f"Best epoch: {best_epoch}")
-        logger.info(f"Best val AUC: {best_val_auc:.6f}")
+        logger.info(f"Best epoch: {best_epoch_pr}")
+        logger.info(f"Best val AUC-PR: {best_val_auc_pr:.6f}")
+        logger.info(f"Best val AUC-ROC: {best_val_auc_roc:.6f}")
+        logger.info(f"Validation-tuned threshold: {optimal_threshold:.4f}")
 
         return self.history
 

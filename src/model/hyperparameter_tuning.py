@@ -36,7 +36,7 @@ class HyperparameterTuner:
         self.timeout = config.get("timeout", 3600)
         self.study_name = config.get("study_name", "fraud_detection_dnn")
         self.direction = config.get("direction", "maximize")
-        self.metric = config.get("metric", "val_auc")
+        self.metric = config.get("metric", "val_auc_pr")
         self.search_space = config.get("search_space", {})
 
         self.study: Optional[optuna.Study] = None
@@ -146,18 +146,18 @@ class HyperparameterTuner:
         # Training callbacks
         training_callbacks = [
             cb.EarlyStopping(
-                monitor="val_auc",
+                monitor=self.metric,
                 patience=7,
                 restore_best_weights=True,
-                mode="max",
+                mode=self.direction,
             ),
-            OptunaPruningCallback(trial, monitor="val_auc"),
+            OptunaPruningCallback(trial, monitor=self.metric),
         ]
 
-        # Compute class weights
+        # In tuning, imbalance is handled via Focal Loss (no class weights)
         class_weights = network.get_class_weights(
             y_train,
-            {"class_weights": {"auto_balance": True, "fraud_weight_multiplier": 1.5}},
+            {"class_weights": {"auto_balance": False}},
         )
 
         # Train
@@ -173,17 +173,17 @@ class HyperparameterTuner:
             verbose=0,
         )
 
-        # Get best validation AUC
-        val_auc = max(history.history.get("val_auc", [0]))
+        # Get best validation score for target metric
+        val_score = max(history.history.get(self.metric, [0]))
 
         logger.info(
-            f"Trial {trial.number} completed: val_auc={val_auc:.6f}"
+            f"Trial {trial.number} completed: {self.metric}={val_score:.6f}"
         )
 
         # Clear session to free memory
         tf.keras.backend.clear_session()
 
-        return val_auc
+        return float(val_score)
 
     def optimize(
         self,
@@ -302,7 +302,21 @@ class HyperparameterTuner:
         import json
 
         results = self.get_optimization_history()
+        os.makedirs(os.path.dirname(os.path.abspath(filepath)), exist_ok=True)
         with open(filepath, "w") as f:
             json.dump(results, f, indent=2, default=str)
 
         logger.info(f"Study results saved to {filepath}")
+
+    def save_best_params_yaml(self, filepath: str = "config/best_params.yaml") -> None:
+        """Save best hyperparameters to a YAML file for direct loading into training."""
+        if self.best_params is None:
+            raise RuntimeError("No best params found. Run optimize() first.")
+
+        import yaml
+
+        os.makedirs(os.path.dirname(os.path.abspath(filepath)), exist_ok=True)
+        with open(filepath, "w") as f:
+            yaml.dump({"best_params": self.best_params, "metric": self.metric, "best_value": self.study.best_value}, f, default_flow_style=False)
+
+        logger.info(f"Best hyperparameters saved to YAML at {filepath}")

@@ -41,23 +41,28 @@ def main():
     logger.info("📊 MODEL EVALUATION")
     logger.info("=" * 60)
 
-    # Load model
+    # Load model with compile=False for inference
     network = FraudDetectionNetwork(config.get("model", {}))
-    model = network.load(args.model_path)
+    model = network.load(args.model_path, compile=False)
 
     # Load scaler
     preprocessor = DataPreprocessor(config.get("preprocessing", {}))
     preprocessor.load_scaler(args.scaler_path)
 
     # Load test data
+    loader = DataLoader(config.get("data", {}))
     if args.synthetic:
-        from sklearn.model_selection import train_test_split
-        X, y = DataLoader.generate_synthetic_data(n_samples=10000)
-        _, X_test, _, y_test = train_test_split(
-            X, y, test_size=0.2, random_state=42, stratify=y
-        )
+        import pandas as pd
+        import numpy as np
+        n_features = config.get("model", {}).get("input_features", 30)
+        X, y = DataLoader.generate_synthetic_data(n_samples=20000, n_features=n_features)
+        cols = [f"V{i}" for i in range(1, n_features - 1)] + ["Amount", "Time"] if n_features >= 30 else [f"V{i}" for i in range(1, n_features + 1)]
+        df_synth = pd.DataFrame(X, columns=cols[:n_features])
+        if "Time" in df_synth.columns:
+            df_synth["Time"] = np.sort(np.random.uniform(0, 172800, len(df_synth)))
+        splits = loader.split_data(df_synth, pd.Series(y))
+        X_test, y_test = splits["test"]
     else:
-        loader = DataLoader(config.get("data", {}))
         splits = loader.load_and_split(args.data_path)
         X_test, y_test = splits["test"]
 
