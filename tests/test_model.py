@@ -167,14 +167,17 @@ class TestCosineAnnealingSchedule:
         )
 
         # Create a simple model to attach the callback
-        model = tf.keras.Sequential([tf.keras.layers.Dense(1, input_shape=(1,))])
+        model = tf.keras.Sequential([
+            tf.keras.layers.Input(shape=(1,)),
+            tf.keras.layers.Dense(1),
+        ])
         model.compile(optimizer="adam", loss="mse")
-        schedule.model = model
+        schedule.set_model(model)
 
         schedule.on_epoch_begin(0)
-        lr_0 = float(tf.keras.backend.get_value(model.optimizer.learning_rate))
+        lr_0 = float(model.optimizer.learning_rate.numpy() if hasattr(model.optimizer.learning_rate, "numpy") else tf.keras.backend.get_value(model.optimizer.learning_rate))
 
         schedule.on_epoch_begin(3)
-        lr_3 = float(tf.keras.backend.get_value(model.optimizer.learning_rate))
+        lr_3 = float(model.optimizer.learning_rate.numpy() if hasattr(model.optimizer.learning_rate, "numpy") else tf.keras.backend.get_value(model.optimizer.learning_rate))
 
         assert lr_3 > lr_0

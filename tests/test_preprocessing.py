@@ -16,7 +16,7 @@ class TestDataPreprocessor:
     def config(self):
         return {
             "scaling_method": "robust",
-            "handle_imbalance": True,
+            "handle_imbalance": False,
             "sampling_strategy": "smote",
             "smote_ratio": 0.5,
             "outlier_removal": True,
@@ -90,8 +90,11 @@ class TestDataPreprocessor:
         X_clean, y_clean = preprocessor.remove_outliers(X, y)
         assert y_clean.sum() == 10  # All fraud preserved
 
-    def test_balance_classes_smote(self, preprocessor, sample_data):
-        """SMOTE should increase fraud samples."""
+    def test_balance_classes_smote(self, config, sample_data):
+        """SMOTE should increase fraud samples when enabled and imblearn available."""
+        pytest.importorskip("imblearn")
+        config["handle_imbalance"] = True
+        preprocessor = DataPreprocessor(config)
         X, y = sample_data
         preprocessor.fit_scaler(X)
         X_scaled = preprocessor.transform(X)
