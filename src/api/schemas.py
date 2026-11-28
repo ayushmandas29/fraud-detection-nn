@@ -3,8 +3,8 @@ Pydantic schemas for the Fraud Detection API.
 Defines request/response models with validation.
 """
 
-from typing import List, Optional
-from datetime import datetime
+from typing import List, Optional, Dict, Any
+from datetime import datetime, timezone
 from enum import Enum
 
 from pydantic import BaseModel, Field, field_validator
@@ -83,7 +83,7 @@ class PredictionResponse(BaseModel):
         description="Version of the model used for prediction",
     )
     timestamp: datetime = Field(
-        default_factory=datetime.utcnow,
+        default_factory=lambda: datetime.now(timezone.utc),
         description="Timestamp of the prediction",
     )
 
@@ -115,6 +115,10 @@ class BatchResponse(BaseModel):
     total_processing_time_ms: float = Field(
         ...,
         description="Total processing time in milliseconds",
+    )
+    errors: Optional[List[Dict[str, Any]]] = Field(
+        default=None,
+        description="Per-item error details if any transaction failed in batch",
     )
 
 
@@ -149,5 +153,6 @@ class ModelInfoResponse(BaseModel):
     input_features: int
     total_parameters: int
     training_auc: float
+    training_auc_pr: Optional[float] = None
     threshold: float
     last_updated: str
