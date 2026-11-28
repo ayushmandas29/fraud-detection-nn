@@ -294,7 +294,7 @@ class HyperparameterTuner:
         if self.best_params is None:
             raise RuntimeError("No best params found. Run optimize() first.")
 
-        import yaml
+        import yaml  # type: ignore[import-untyped]
 
         os.makedirs(os.path.dirname(os.path.abspath(filepath)), exist_ok=True)
         with open(filepath, "w") as f:
