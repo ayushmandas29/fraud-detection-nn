@@ -7,12 +7,12 @@ FROM python:3.10-slim as builder
 
 WORKDIR /app
 
-# Install system dependencies
+# Install build dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy requirements first for layer caching
+# Install production dependencies
 COPY requirements.txt .
 RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 
@@ -27,15 +27,20 @@ RUN groupadd -r appuser && useradd -r -g appuser appuser
 # Copy installed packages from builder
 COPY --from=builder /install /usr/local
 
-# Copy application code
+# Copy application code and configuration
 COPY src/ ./src/
 COPY config/ ./config/
-COPY models/ ./models/
+
+# Ensure directories for models, reports, and logs exist with proper permissions
+RUN mkdir -p /app/models /app/reports /app/logs && \
+    chown -R appuser:appuser /app/models /app/reports /app/logs
 
 # Set environment variables
+# 1 worker per container for TF memory optimization; scale via k8s pod replicas
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PORT=8080 \
+    WORKERS=1 \
     ENVIRONMENT=production
 
 # Expose port
@@ -48,5 +53,5 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
 # Switch to non-root user
 USER appuser
 
-# Run the application
-CMD ["python", "-m", "uvicorn", "src.api.app:app", "--host", "0.0.0.0", "--port", "8080", "--workers", "4"]
+# Run the application (1 uvicorn worker to maximize TF thread efficiency and minimize memory duplication)
+CMD ["python", "-m", "uvicorn", "src.api.app:app", "--host", "0.0.0.0", "--port", "8080", "--workers", "1"]

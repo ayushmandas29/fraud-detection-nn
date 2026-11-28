@@ -43,12 +43,23 @@ spec:
           env:
             - name: ENVIRONMENT
               value: "production"
+            - name: WORKERS
+              value: "1"
             - name: LOG_LEVEL
               value: "INFO"
             - name: MODEL_PATH
               value: "/app/models/fraud_detector_v2.1.keras"
             - name: SCALER_PATH
               value: "/app/models/scaler.joblib"
+            - name: THRESHOLD_PATH
+              value: "/app/reports/threshold.json"
+            - name: CORS_ORIGINS
+              value: "https://banking.example.com"
+            - name: API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: fraud-detection-secrets
+                  key: api-key
             - name: GCP_PROJECT_ID
               valueFrom:
                 configMapKeyRef:

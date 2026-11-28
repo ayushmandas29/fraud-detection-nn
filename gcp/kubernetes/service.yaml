@@ -38,7 +38,7 @@ data:
   log-level: "INFO"
 
 ---
-# ── Service Account ───────────────────────────────────────
+# ── Service Account (Workload Identity) ────────────────────
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -46,4 +46,19 @@ metadata:
   labels:
     app: fraud-detection
   annotations:
-    iam.gke.io/gcp-service-account: fraud-detector@your-project.iam.gserviceaccount.com
+    iam.gke.io/gcp-service-account: fraud-detector@PROJECT_ID.iam.gserviceaccount.com
+
+---
+# ── Model Persistent Volume Claim ──────────────────────────
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: model-pvc
+  labels:
+    app: fraud-detection
+spec:
+  accessModes:
+    - ReadOnlyMany
+  resources:
+    requests:
+      storage: 5Gi
