@@ -3,9 +3,9 @@ Data Loading Module
 Handles loading, validation, and splitting of the credit card fraud dataset.
 """
 
-import os
 import logging
-from typing import Tuple, Optional, Dict, Any
+import os
+from typing import Any, Dict, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 class DataLoader:
     """
     Loads and splits the credit card fraud dataset.
-    
+
     Supports loading from CSV files and handles train/validation/test splits
     with stratification to preserve class distribution.
     """
@@ -56,8 +56,7 @@ class DataLoader:
 
         if not os.path.exists(path):
             raise FileNotFoundError(
-                f"Dataset not found at '{path}'. "
-                f"Run 'python scripts/download_data.py' to download it."
+                f"Dataset not found at '{path}'. " f"Run 'python scripts/download_data.py' to download it."
             )
 
         logger.info(f"Loading dataset from {path}")
@@ -68,13 +67,10 @@ class DataLoader:
 
         if self.target_column not in df.columns:
             raise ValueError(
-                f"Target column '{self.target_column}' not found in dataset. "
-                f"Available columns: {list(df.columns)}"
+                f"Target column '{self.target_column}' not found in dataset. " f"Available columns: {list(df.columns)}"
             )
 
-        logger.info(
-            f"Loaded dataset: {df.shape[0]} samples, {df.shape[1]} features"
-        )
+        logger.info(f"Loaded dataset: {df.shape[0]} samples, {df.shape[1]} features")
         self._log_class_distribution(df)
 
         return df
@@ -88,9 +84,7 @@ class DataLoader:
             label = "Fraud" if cls == 1 else "Legitimate"
             logger.info(f"  {label} (Class {cls}): {count} ({pct:.4f}%)")
 
-    def get_features_and_target(
-        self, df: pd.DataFrame
-    ) -> Tuple[pd.DataFrame, pd.Series]:
+    def get_features_and_target(self, df: pd.DataFrame) -> Tuple[pd.DataFrame, pd.Series]:
         """
         Extract feature matrix and target vector from DataFrame.
 
@@ -150,13 +144,14 @@ class DataLoader:
             n_test = int(n * self.test_size)
             n_val = int(n * self.val_size)
             n_train = n - n_val - n_test
+            val_end = n_train + n_val
 
             X_train = X_ordered.iloc[:n_train]
             y_train = y_ordered.iloc[:n_train]
-            X_val = X_ordered.iloc[n_train:n_train + n_val]
-            y_val = y_ordered.iloc[n_train:n_train + n_val]
-            X_test = X_ordered.iloc[n_train + n_val:]
-            y_test = y_ordered.iloc[n_train + n_val:]
+            X_val = X_ordered.iloc[n_train:val_end]
+            y_val = y_ordered.iloc[n_train:val_end]
+            X_test = X_ordered.iloc[val_end:]
+            y_test = y_ordered.iloc[val_end:]
 
             splits = {
                 "train": (X_train.values, y_train.values),
@@ -199,9 +194,7 @@ class DataLoader:
 
         return splits
 
-    def load_and_split(
-        self, filepath: Optional[str] = None
-    ) -> Dict[str, Tuple[np.ndarray, np.ndarray]]:
+    def load_and_split(self, filepath: Optional[str] = None) -> Dict[str, Tuple[np.ndarray, np.ndarray]]:
         """
         Full pipeline: load data, extract features, and split.
 
@@ -262,9 +255,6 @@ class DataLoader:
         X = X[indices]
         y = y[indices]
 
-        logger.info(
-            f"Generated synthetic data: {n_samples} samples, "
-            f"{n_fraud} fraud ({fraud_ratio*100:.1f}%)"
-        )
+        logger.info(f"Generated synthetic data: {n_samples} samples, " f"{n_fraud} fraud ({fraud_ratio*100:.1f}%)")
 
         return X, y

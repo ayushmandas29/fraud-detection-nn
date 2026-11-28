@@ -3,25 +3,26 @@ Integration tests for the FastAPI fraud detection API.
 Uses httpx.AsyncClient with ASGITransport for modern async testing.
 """
 
-import os
-import pytest
-import numpy as np
-from sklearn.preprocessing import RobustScaler
 import httpx
+import numpy as np
+import pytest
 import tensorflow as tf
+from sklearn.preprocessing import RobustScaler
 
-from src.api.app import app
 import src.api.app as api_module
+from src.api.app import app
 
 
 @pytest.fixture(scope="module")
 def tiny_trained_model():
     """Create and compile a minimal 30-feature neural network fixture."""
-    model = tf.keras.Sequential([
-        tf.keras.layers.Input(shape=(30,)),
-        tf.keras.layers.Dense(8, activation="relu"),
-        tf.keras.layers.Dense(1, activation="sigmoid"),
-    ])
+    model = tf.keras.Sequential(
+        [
+            tf.keras.layers.Input(shape=(30,)),
+            tf.keras.layers.Dense(8, activation="relu"),
+            tf.keras.layers.Dense(1, activation="sigmoid"),
+        ]
+    )
     model.compile(optimizer="adam", loss="binary_crossentropy")
     return model
 
@@ -37,6 +38,7 @@ def fitted_scaler():
 
 try:
     import pytest_asyncio
+
     async_fixture = pytest_asyncio.fixture
 except ImportError:
     async_fixture = pytest.fixture
@@ -74,10 +76,34 @@ def valid_transaction():
     """A valid transaction request payload."""
     return {
         "features": [
-            -1.36, -0.07, 2.54, 1.38, -0.34, -0.47, -0.18, 0.09,
-            0.36, -0.09, -0.55, -0.62, -0.99, -0.31, 1.47, -0.47,
-            0.21, 0.03, 0.40, 0.25, -0.02, -0.01, -0.06, -0.07,
-            0.13, -0.19, 0.13, -0.02
+            -1.36,
+            -0.07,
+            2.54,
+            1.38,
+            -0.34,
+            -0.47,
+            -0.18,
+            0.09,
+            0.36,
+            -0.09,
+            -0.55,
+            -0.62,
+            -0.99,
+            -0.31,
+            1.47,
+            -0.47,
+            0.21,
+            0.03,
+            0.40,
+            0.25,
+            -0.02,
+            -0.01,
+            -0.06,
+            -0.07,
+            0.13,
+            -0.19,
+            0.13,
+            -0.02,
         ],
         "transaction_amount": 149.62,
         "transaction_time": 406.0,

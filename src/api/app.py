@@ -3,31 +3,31 @@ FastAPI Microservice for Fraud Detection
 Production-grade REST API for real-time transaction fraud scoring.
 """
 
-import os
-import time
-import uuid
 import json
 import logging
+import os
 import secrets
-from typing import Optional, List, Dict, Any
+import time
+import uuid
 from contextlib import asynccontextmanager
+from typing import Optional
 
-import numpy as np
 import joblib
+import numpy as np
 from fastapi import FastAPI, HTTPException, Request, Security, status
-from fastapi.security.api_key import APIKeyHeader
 from fastapi.middleware.cors import CORSMiddleware
-from prometheus_client import Counter, Histogram, generate_latest, CONTENT_TYPE_LATEST
+from fastapi.security.api_key import APIKeyHeader
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from starlette.responses import Response
 
 from src.api.schemas import (
-    TransactionRequest,
-    PredictionResponse,
     BatchRequest,
     BatchResponse,
     HealthResponse,
     ModelInfoResponse,
+    PredictionResponse,
     RiskLevel,
+    TransactionRequest,
 )
 from src.model.network import focal_loss
 
@@ -114,17 +114,12 @@ def load_model():
             # Load with compile=False for inference (faster and avoids custom loss deserialization)
             model = tf.keras.models.load_model(
                 MODEL_PATH,
-                custom_objects={
-                    "focal_loss_fn": focal_loss(alpha=0.75, gamma=2.0)
-                },
+                custom_objects={"focal_loss_fn": focal_loss(alpha=0.75, gamma=2.0)},
                 compile=False,
             )
             logger.info(f"Model loaded from {MODEL_PATH} with compile=False")
         else:
-            logger.warning(
-                f"Model not found at {MODEL_PATH}. "
-                f"API will report degraded status."
-            )
+            logger.warning(f"Model not found at {MODEL_PATH}. " f"API will report degraded status.")
 
         if os.path.exists(SCALER_PATH):
             scaler = joblib.load(SCALER_PATH)
@@ -151,9 +146,7 @@ async def lifespan(app: FastAPI):
                 "Set API_KEY in your deployment environment or secrets."
             )
         if model is None:
-            raise RuntimeError(
-                f"CRITICAL: Production service cannot start without model loaded from {MODEL_PATH}."
-            )
+            raise RuntimeError(f"CRITICAL: Production service cannot start without model loaded from {MODEL_PATH}.")
 
     logger.info(f"🚀 Fraud Detection API started in [{ENVIRONMENT}] mode (Threshold={THRESHOLD})")
     yield
@@ -274,6 +267,7 @@ def predict_single(features: list, amount: float, txn_time: float = 0.0) -> tupl
 
 
 # ── API Endpoints ──────────────────────────────────────────
+
 
 @app.get("/health", response_model=HealthResponse, tags=["System"])
 async def health_check():
@@ -436,11 +430,7 @@ async def log_requests(request: Request, call_next):
         status=response.status_code,
     ).inc()
 
-    logger.info(
-        f"{request.method} {request.url.path} "
-        f"status={response.status_code} "
-        f"duration={duration:.3f}s"
-    )
+    logger.info(f"{request.method} {request.url.path} " f"status={response.status_code} " f"duration={duration:.3f}s")
 
     return response
 

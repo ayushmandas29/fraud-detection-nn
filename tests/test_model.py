@@ -2,11 +2,11 @@
 Unit tests for the Fraud Detection Neural Network model.
 """
 
-import pytest
 import numpy as np
+import pytest
 import tensorflow as tf
 
-from src.model.network import FraudDetectionNetwork, focal_loss, CosineAnnealingSchedule
+from src.model.network import CosineAnnealingSchedule, FraudDetectionNetwork, focal_loss
 
 
 class TestFocalLoss:
@@ -162,22 +162,30 @@ class TestCosineAnnealingSchedule:
 
     def test_warmup_lr(self):
         """LR should increase during warmup."""
-        schedule = CosineAnnealingSchedule(
-            initial_lr=0.001, warmup_epochs=5, total_epochs=100
-        )
+        schedule = CosineAnnealingSchedule(initial_lr=0.001, warmup_epochs=5, total_epochs=100)
 
         # Create a simple model to attach the callback
-        model = tf.keras.Sequential([
-            tf.keras.layers.Input(shape=(1,)),
-            tf.keras.layers.Dense(1),
-        ])
+        model = tf.keras.Sequential(
+            [
+                tf.keras.layers.Input(shape=(1,)),
+                tf.keras.layers.Dense(1),
+            ]
+        )
         model.compile(optimizer="adam", loss="mse")
         schedule.set_model(model)
 
         schedule.on_epoch_begin(0)
-        lr_0 = float(model.optimizer.learning_rate.numpy() if hasattr(model.optimizer.learning_rate, "numpy") else tf.keras.backend.get_value(model.optimizer.learning_rate))
+        lr_0 = float(
+            model.optimizer.learning_rate.numpy()
+            if hasattr(model.optimizer.learning_rate, "numpy")
+            else tf.keras.backend.get_value(model.optimizer.learning_rate)
+        )
 
         schedule.on_epoch_begin(3)
-        lr_3 = float(model.optimizer.learning_rate.numpy() if hasattr(model.optimizer.learning_rate, "numpy") else tf.keras.backend.get_value(model.optimizer.learning_rate))
+        lr_3 = float(
+            model.optimizer.learning_rate.numpy()
+            if hasattr(model.optimizer.learning_rate, "numpy")
+            else tf.keras.backend.get_value(model.optimizer.learning_rate)
+        )
 
         assert lr_3 > lr_0

@@ -3,15 +3,16 @@ Pydantic schemas for the Fraud Detection API.
 Defines request/response models with validation.
 """
 
-from typing import List, Optional, Dict, Any
 from datetime import datetime, timezone
 from enum import Enum
+from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
 
 class RiskLevel(str, Enum):
     """Risk classification levels."""
+
     LOW = "LOW"
     MEDIUM = "MEDIUM"
     HIGH = "HIGH"
@@ -20,6 +21,7 @@ class RiskLevel(str, Enum):
 
 class TransactionRequest(BaseModel):
     """Single transaction prediction request."""
+
     features: List[float] = Field(
         ...,
         description="PCA-transformed feature vector (V1-V28)",
@@ -42,14 +44,13 @@ class TransactionRequest(BaseModel):
         """Ensure features are valid numbers."""
         for i, val in enumerate(v):
             if not isinstance(val, (int, float)):
-                raise ValueError(
-                    f"Feature at index {i} must be a number, got {type(val)}"
-                )
+                raise ValueError(f"Feature at index {i} must be a number, got {type(val)}")
         return v
 
 
 class PredictionResponse(BaseModel):
     """Single transaction prediction response."""
+
     transaction_id: str = Field(
         ...,
         description="Unique identifier for this prediction",
@@ -90,6 +91,7 @@ class PredictionResponse(BaseModel):
 
 class BatchRequest(BaseModel):
     """Batch transaction prediction request."""
+
     transactions: List[TransactionRequest] = Field(
         ...,
         description="List of transactions to predict",
@@ -100,6 +102,7 @@ class BatchRequest(BaseModel):
 
 class BatchResponse(BaseModel):
     """Batch prediction response."""
+
     predictions: List[PredictionResponse] = Field(
         ...,
         description="List of predictions for each transaction",
@@ -124,6 +127,7 @@ class BatchResponse(BaseModel):
 
 class HealthResponse(BaseModel):
     """Health check response."""
+
     status: str = Field(
         ...,
         description="Service health status",
@@ -148,6 +152,7 @@ class HealthResponse(BaseModel):
 
 class ModelInfoResponse(BaseModel):
     """Model information response."""
+
     model_version: str
     architecture: str
     input_features: int

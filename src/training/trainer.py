@@ -4,20 +4,20 @@ Orchestrates the full model training workflow including
 data loading, preprocessing, model building, and training.
 """
 
+import json
+import logging
 import os
 import time
-import logging
-import json
-from typing import Dict, Any, Optional, Tuple
 from datetime import datetime
+from typing import Any, Dict, Optional, Tuple
 
 import numpy as np
 import tensorflow as tf
 
 from src.data.data_loader import DataLoader
 from src.data.preprocessing import DataPreprocessor
-from src.model.network import FraudDetectionNetwork
 from src.evaluation.evaluator import ModelEvaluator
+from src.model.network import FraudDetectionNetwork
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 class Trainer:
     """
     End-to-end training pipeline for the fraud detection model.
-    
+
     Orchestrates data loading, preprocessing, model construction,
     training, and artifact saving. Tracks training metrics and
     produces detailed logs for model governance.
@@ -49,7 +49,7 @@ class Trainer:
         self.preprocessor = DataPreprocessor(self.preprocess_config)
         self.network = FraudDetectionNetwork(self.model_config)
 
-        self.history = None
+        self.history: Any = None
         self.training_metadata: Dict[str, Any] = {}
 
     def prepare_data(
@@ -74,13 +74,18 @@ class Trainer:
         if use_synthetic:
             logger.info("Using synthetic data for training")
             import pandas as pd
+
             n_features = self.model_config.get("input_features", 30)
             X, y = DataLoader.generate_synthetic_data(
                 n_samples=50000,
                 n_features=n_features,
                 fraud_ratio=0.017,
             )
-            cols = [f"V{i}" for i in range(1, n_features - 1)] + ["Amount", "Time"] if n_features >= 30 else [f"V{i}" for i in range(1, n_features + 1)]
+            cols = (
+                [f"V{i}" for i in range(1, n_features - 1)] + ["Amount", "Time"]
+                if n_features >= 30
+                else [f"V{i}" for i in range(1, n_features + 1)]
+            )
             if len(cols) < n_features:
                 cols = [f"feat_{i}" for i in range(n_features)]
             df_synth = pd.DataFrame(X, columns=cols[:n_features])
@@ -93,9 +98,7 @@ class Trainer:
 
         # Preprocess training data (fit scaler + balance classes)
         X_train, y_train = splits["train"]
-        X_train, y_train = self.preprocessor.preprocess_training_data(
-            X_train, y_train
-        )
+        X_train, y_train = self.preprocessor.preprocess_training_data(X_train, y_train)
         splits["train"] = (X_train, y_train)
 
         # Transform validation and test data (only scale, no balancing)
@@ -151,15 +154,15 @@ class Trainer:
 
         # Get callbacks and class weights
         training_callbacks = self.network.get_callbacks(self.training_config)
-        class_weights = self.network.get_class_weights(
-            y_train, self.training_config
-        )
+        class_weights = self.network.get_class_weights(y_train, self.training_config)
 
         # Ensure checkpoint directory exists
-        ckpt_path = self.training_config.get("checkpoint", {}).get(
-            "save_path", "models/checkpoints/best.keras"
-        )
-        if ckpt_path.endswith("/") or ckpt_path.endswith("\\") or (os.path.exists(ckpt_path) and os.path.isdir(ckpt_path)):
+        ckpt_path = self.training_config.get("checkpoint", {}).get("save_path", "models/checkpoints/best.keras")
+        if (
+            ckpt_path.endswith("/")
+            or ckpt_path.endswith("\\")
+            or (os.path.exists(ckpt_path) and os.path.isdir(ckpt_path))
+        ):
             ckpt_path = os.path.join(ckpt_path, "best.keras")
         os.makedirs(os.path.dirname(os.path.abspath(ckpt_path)), exist_ok=True)
 
@@ -242,13 +245,9 @@ class Trainer:
         # Save metadata
         self.training_metadata["model_config"] = self.model_config
         self.training_metadata["training_config"] = {
-            k: v
-            for k, v in self.training_config.items()
-            if not isinstance(v, (np.ndarray, np.generic))
+            k: v for k, v in self.training_config.items() if not isinstance(v, (np.ndarray, np.generic))
         }
-        self.training_metadata["version"] = self.config.get(
-            "project", {}
-        ).get("version", "unknown")
+        self.training_metadata["version"] = self.config.get("project", {}).get("version", "unknown")
 
         with open(metadata_path, "w") as f:
             json.dump(self.training_metadata, f, indent=2, default=str)

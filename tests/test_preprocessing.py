@@ -2,11 +2,11 @@
 Unit tests for data preprocessing pipeline.
 """
 
-import pytest
 import numpy as np
+import pytest
 
-from src.data.preprocessing import DataPreprocessor
 from src.data.data_loader import DataLoader
+from src.data.preprocessing import DataPreprocessor
 
 
 class TestDataPreprocessor:
@@ -152,7 +152,13 @@ class TestDataPreprocessor:
         """All scaler types should work."""
         X, y = sample_data
         for method in ["robust", "standard", "minmax"]:
-            pp = DataPreprocessor({"scaling_method": method, "handle_imbalance": False, "outlier_removal": False})
+            pp = DataPreprocessor(
+                {
+                    "scaling_method": method,
+                    "handle_imbalance": False,
+                    "outlier_removal": False,
+                }
+            )
             X_scaled = pp.fit_transform(X)
             assert X_scaled.shape == X.shape
 
@@ -182,9 +188,7 @@ class TestDataLoader:
 
     def test_generate_synthetic_data(self):
         """Synthetic data generation should work."""
-        X, y = DataLoader.generate_synthetic_data(
-            n_samples=1000, n_features=30, fraud_ratio=0.02
-        )
+        X, y = DataLoader.generate_synthetic_data(n_samples=1000, n_features=30, fraud_ratio=0.02)
         assert X.shape == (1000, 30)
         assert y.shape == (1000,)
         assert y.sum() == 20  # 2% fraud
@@ -200,10 +204,11 @@ class TestDataLoader:
         """Splits should have approximately correct ratios."""
         X, y = DataLoader.generate_synthetic_data(n_samples=10000)
         import pandas as pd
+
         df_X = pd.DataFrame(X, columns=[f"V{i}" for i in range(1, 31)])
         df_y = pd.Series(y, name="Class")
         splits = loader.split_data(df_X, df_y)
-        
+
         total = sum(len(s[0]) for s in splits.values())
         test_ratio = len(splits["test"][0]) / total
         assert 0.15 < test_ratio < 0.25
@@ -212,9 +217,10 @@ class TestDataLoader:
         """Total samples should be preserved after splitting."""
         X, y = DataLoader.generate_synthetic_data(n_samples=1000)
         import pandas as pd
+
         df_X = pd.DataFrame(X, columns=[f"V{i}" for i in range(1, 31)])
         df_y = pd.Series(y, name="Class")
         splits = loader.split_data(df_X, df_y)
-        
+
         total = sum(len(s[0]) for s in splits.values())
         assert total == 1000

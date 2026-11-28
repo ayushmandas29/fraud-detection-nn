@@ -1,10 +1,10 @@
 from src.api.schemas import (
-    TransactionRequest,
-    PredictionResponse,
     BatchRequest,
     BatchResponse,
     HealthResponse,
+    PredictionResponse,
     RiskLevel,
+    TransactionRequest,
 )
 
 __all__ = [

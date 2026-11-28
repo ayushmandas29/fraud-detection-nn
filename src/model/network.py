@@ -4,14 +4,14 @@ Implements a configurable DNN with Focal Loss, batch normalization,
 dropout regularization, and cosine annealing learning rate schedule.
 """
 
-import os
 import logging
-from typing import Dict, Any, Optional, List
+import os
+from typing import Any, Dict, List, Optional
 
 import numpy as np
 import tensorflow as tf
 from tensorflow import keras
-from tensorflow.keras import layers, regularizers, callbacks
+from tensorflow.keras import callbacks, layers, regularizers
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +56,7 @@ def focal_loss(alpha: float = 0.75, gamma: float = 2.0):
 class CosineAnnealingSchedule(callbacks.Callback):
     """
     Cosine annealing learning rate schedule with warm restarts.
-    
+
     Gradually decreases the learning rate following a cosine curve,
     which has been shown to improve convergence and final performance.
     """
@@ -80,12 +80,8 @@ class CosineAnnealingSchedule(callbacks.Callback):
             lr = self.initial_lr * (epoch + 1) / self.warmup_epochs
         else:
             # Cosine annealing
-            progress = (epoch - self.warmup_epochs) / (
-                self.total_epochs - self.warmup_epochs
-            )
-            lr = self.min_lr + 0.5 * (self.initial_lr - self.min_lr) * (
-                1 + np.cos(np.pi * progress)
-            )
+            progress = (epoch - self.warmup_epochs) / (self.total_epochs - self.warmup_epochs)
+            lr = self.min_lr + 0.5 * (self.initial_lr - self.min_lr) * (1 + np.cos(np.pi * progress))
 
         if hasattr(self.model.optimizer.learning_rate, "assign"):
             self.model.optimizer.learning_rate.assign(lr)
@@ -150,9 +146,7 @@ class FraudDetectionNetwork:
         logger.info(f"  Batch normalization: {self.use_batch_norm}")
         logger.info(f"  L2 regularization: {self.l2_reg}")
 
-        inputs = layers.Input(
-            shape=(self.input_features,), name="transaction_input"
-        )
+        inputs = layers.Input(shape=(self.input_features,), name="transaction_input")
         x = inputs
 
         # Hidden layers with batch norm and dropout
@@ -179,9 +173,7 @@ class FraudDetectionNetwork:
             name="fraud_output",
         )(x)
 
-        self.model = keras.Model(
-            inputs=inputs, outputs=outputs, name="fraud_detection_dnn"
-        )
+        self.model = keras.Model(inputs=inputs, outputs=outputs, name="fraud_detection_dnn")
 
         logger.info(f"Model built: {self.model.count_params():,} parameters")
 
@@ -227,9 +219,7 @@ class FraudDetectionNetwork:
             ],
         )
 
-        logger.info(
-            f"Model compiled with {optimizer} (lr={learning_rate}), focal loss"
-        )
+        logger.info(f"Model compiled with {optimizer} (lr={learning_rate}), focal loss")
 
         return self.model
 
@@ -257,9 +247,7 @@ class FraudDetectionNetwork:
                     patience=es_config.get("patience", 10),
                     min_delta=es_config.get("min_delta", 0.0001),
                     mode=es_config.get("mode", "max"),
-                    restore_best_weights=es_config.get(
-                        "restore_best_weights", True
-                    ),
+                    restore_best_weights=es_config.get("restore_best_weights", True),
                     verbose=1,
                 )
             )
@@ -267,10 +255,12 @@ class FraudDetectionNetwork:
         # Model checkpoint
         ckpt_config = training_config.get("checkpoint", {})
         if ckpt_config.get("enabled", True):
-            save_path = ckpt_config.get(
-                "save_path", "models/checkpoints/best.keras"
-            )
-            if save_path.endswith("/") or save_path.endswith("\\") or (os.path.exists(save_path) and os.path.isdir(save_path)):
+            save_path = ckpt_config.get("save_path", "models/checkpoints/best.keras")
+            if (
+                save_path.endswith("/")
+                or save_path.endswith("\\")
+                or (os.path.exists(save_path) and os.path.isdir(save_path))
+            ):
                 save_path = os.path.join(save_path, "best.keras")
             os.makedirs(os.path.dirname(os.path.abspath(save_path)), exist_ok=True)
 
@@ -355,10 +345,7 @@ class FraudDetectionNetwork:
         weight_fraud *= multiplier
 
         weights = {0: weight_legit, 1: weight_fraud}
-        logger.info(
-            f"Class weights: legitimate={weight_legit:.4f}, "
-            f"fraud={weight_fraud:.4f}"
-        )
+        logger.info(f"Class weights: legitimate={weight_legit:.4f}, " f"fraud={weight_fraud:.4f}")
 
         return weights
 
@@ -391,20 +378,14 @@ class FraudDetectionNetwork:
         """
         self.model = keras.models.load_model(
             filepath,
-            custom_objects={
-                "focal_loss_fn": focal_loss(
-                    alpha=self.focal_alpha, gamma=self.focal_gamma
-                )
-            },
+            custom_objects={"focal_loss_fn": focal_loss(alpha=self.focal_alpha, gamma=self.focal_gamma)},
             compile=compile,
         )
         logger.info(f"Model loaded from {filepath} (compile={compile})")
         return self.model
 
     @staticmethod
-    def build_from_trial_params(
-        params: Dict[str, Any], input_features: int = 30
-    ) -> "FraudDetectionNetwork":
+    def build_from_trial_params(params: Dict[str, Any], input_features: int = 30) -> "FraudDetectionNetwork":
         """
         Build a network from hyperparameter trial parameters.
 
@@ -422,9 +403,7 @@ class FraudDetectionNetwork:
         base_width = params.get("layer_width_base", 256)
 
         # Create decreasing layer widths
-        hidden_layers = [
-            max(32, base_width // (2 ** i)) for i in range(n_layers)
-        ]
+        hidden_layers = [max(32, base_width // (2**i)) for i in range(n_layers)]
 
         config = {
             "input_features": input_features,

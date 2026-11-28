@@ -5,11 +5,11 @@ for the fraud detection pipeline.
 """
 
 import logging
-from typing import Tuple, Optional, Dict, Any
+from typing import Any, Dict, Tuple
 
-import numpy as np
 import joblib
-from sklearn.preprocessing import RobustScaler, StandardScaler, MinMaxScaler
+import numpy as np
+from sklearn.preprocessing import MinMaxScaler, RobustScaler, StandardScaler
 
 logger = logging.getLogger(__name__)
 
@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 class DataPreprocessor:
     """
     Preprocesses transaction data for the fraud detection model.
-    
+
     Handles:
     - Feature scaling (Robust, Standard, MinMax)
     - Class imbalance via oversampling (optional, lazy-loaded)
@@ -46,7 +46,7 @@ class DataPreprocessor:
         self.outlier_method = config.get("outlier_method", "iqr")
         self.outlier_threshold = config.get("outlier_threshold", 3.0)
 
-        self.scaler = None
+        self.scaler: Any = None
         self._fitted = False
 
     def fit_scaler(self, X: np.ndarray) -> "DataPreprocessor":
@@ -61,19 +61,13 @@ class DataPreprocessor:
         """
         scaler_class = self.SCALERS.get(self.scaling_method)
         if scaler_class is None:
-            raise ValueError(
-                f"Unknown scaling method: {self.scaling_method}. "
-                f"Options: {list(self.SCALERS.keys())}"
-            )
+            raise ValueError(f"Unknown scaling method: {self.scaling_method}. " f"Options: {list(self.SCALERS.keys())}")
 
         self.scaler = scaler_class()
         self.scaler.fit(X)
         self._fitted = True
 
-        logger.info(
-            f"Fitted {self.scaling_method} scaler on {X.shape[0]} samples "
-            f"with {X.shape[1]} features"
-        )
+        logger.info(f"Fitted {self.scaling_method} scaler on {X.shape[0]} samples " f"with {X.shape[1]} features")
         return self
 
     def transform(self, X: np.ndarray) -> np.ndarray:
@@ -90,9 +84,7 @@ class DataPreprocessor:
             RuntimeError: If scaler hasn't been fitted yet.
         """
         if not self._fitted:
-            raise RuntimeError(
-                "Scaler has not been fitted. Call fit_scaler() first."
-            )
+            raise RuntimeError("Scaler has not been fitted. Call fit_scaler() first.")
 
         X_scaled = self.scaler.transform(X)
         logger.debug(f"Transformed {X.shape[0]} samples")
@@ -111,9 +103,7 @@ class DataPreprocessor:
         self.fit_scaler(X)
         return self.transform(X)
 
-    def remove_outliers(
-        self, X: np.ndarray, y: np.ndarray
-    ) -> Tuple[np.ndarray, np.ndarray]:
+    def remove_outliers(self, X: np.ndarray, y: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
         """
         Remove outliers from the dataset.
 
@@ -137,9 +127,7 @@ class DataPreprocessor:
         elif self.outlier_method == "zscore":
             mask = self._zscore_outlier_mask(X, y)
         else:
-            logger.warning(
-                f"Unknown outlier method: {self.outlier_method}. Skipping."
-            )
+            logger.warning(f"Unknown outlier method: {self.outlier_method}. Skipping.")
             return X, y
 
         X_clean = X[mask]
@@ -147,15 +135,12 @@ class DataPreprocessor:
 
         removed = original_size - len(X_clean)
         logger.info(
-            f"Outlier removal ({self.outlier_method}): "
-            f"removed {removed} samples ({removed/original_size*100:.2f}%)"
+            f"Outlier removal ({self.outlier_method}): " f"removed {removed} samples ({removed/original_size*100:.2f}%)"
         )
 
         return X_clean, y_clean
 
-    def _iqr_outlier_mask(
-        self, X: np.ndarray, y: np.ndarray
-    ) -> np.ndarray:
+    def _iqr_outlier_mask(self, X: np.ndarray, y: np.ndarray) -> np.ndarray:
         """Create mask for IQR-based outlier detection (legitimate class only)."""
         legit_mask = y == 0
         fraud_mask = y == 1
@@ -171,9 +156,7 @@ class DataPreprocessor:
         legit_inlier = np.all((X >= lower) & (X <= upper), axis=1) | fraud_mask
         return legit_inlier
 
-    def _zscore_outlier_mask(
-        self, X: np.ndarray, y: np.ndarray
-    ) -> np.ndarray:
+    def _zscore_outlier_mask(self, X: np.ndarray, y: np.ndarray) -> np.ndarray:
         """Create mask for Z-score based outlier detection (legitimate class only)."""
         legit_mask = y == 0
 
@@ -187,9 +170,7 @@ class DataPreprocessor:
         inlier_mask = np.all(z_scores < self.outlier_threshold, axis=1) | fraud_mask
         return inlier_mask
 
-    def balance_classes(
-        self, X: np.ndarray, y: np.ndarray
-    ) -> Tuple[np.ndarray, np.ndarray]:
+    def balance_classes(self, X: np.ndarray, y: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
         """
         Handle class imbalance using oversampling techniques.
         Note: When using Focal Loss, handle_imbalance can be set to False
@@ -207,7 +188,8 @@ class DataPreprocessor:
             return X, y
 
         try:
-            from imblearn.over_sampling import SMOTE, ADASYN, RandomOverSampler
+            from imblearn.over_sampling import ADASYN, SMOTE, RandomOverSampler
+
             samplers = {
                 "smote": SMOTE,
                 "adasyn": ADASYN,
@@ -223,14 +205,10 @@ class DataPreprocessor:
         sampler_class = samplers.get(self.sampling_strategy)
         if sampler_class is None:
             raise ValueError(
-                f"Unknown sampling strategy: {self.sampling_strategy}. "
-                f"Options: {list(samplers.keys())}"
+                f"Unknown sampling strategy: {self.sampling_strategy}. " f"Options: {list(samplers.keys())}"
             )
 
-        logger.info(
-            f"Balancing classes using {self.sampling_strategy} "
-            f"(ratio: {self.smote_ratio})"
-        )
+        logger.info(f"Balancing classes using {self.sampling_strategy} " f"(ratio: {self.smote_ratio})")
 
         before_fraud = int(y.sum())
         before_legit = len(y) - before_fraud
@@ -251,18 +229,12 @@ class DataPreprocessor:
         after_fraud = int(y_resampled.sum())
         after_legit = len(y_resampled) - after_fraud
 
-        logger.info(
-            f"  Before: {before_legit} legit, {before_fraud} fraud"
-        )
-        logger.info(
-            f"  After:  {after_legit} legit, {after_fraud} fraud"
-        )
+        logger.info(f"  Before: {before_legit} legit, {before_fraud} fraud")
+        logger.info(f"  After:  {after_legit} legit, {after_fraud} fraud")
 
         return X_resampled, y_resampled
 
-    def preprocess_training_data(
-        self, X: np.ndarray, y: np.ndarray
-    ) -> Tuple[np.ndarray, np.ndarray]:
+    def preprocess_training_data(self, X: np.ndarray, y: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
         """
         Full preprocessing pipeline for training data.
 
@@ -291,10 +263,7 @@ class DataPreprocessor:
         # Step 3: Balance classes
         X, y = self.balance_classes(X, y)
 
-        logger.info(
-            f"Preprocessing complete: {X.shape[0]} samples, "
-            f"{X.shape[1]} features"
-        )
+        logger.info(f"Preprocessing complete: {X.shape[0]} samples, " f"{X.shape[1]} features")
 
         return X, y
 

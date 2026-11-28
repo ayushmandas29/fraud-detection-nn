@@ -5,7 +5,7 @@ for rigorous performance comparison against the Deep Neural Network.
 """
 
 import logging
-from typing import Dict, Any, Tuple, Optional
+from typing import Any, Dict
 
 import numpy as np
 from sklearn.linear_model import LogisticRegression
@@ -30,6 +30,7 @@ def get_baseline_models() -> Dict[str, Any]:
 
     try:
         import xgboost as xgb
+
         models["xgboost"] = xgb.XGBClassifier(
             n_estimators=100,
             max_depth=6,
@@ -41,6 +42,7 @@ def get_baseline_models() -> Dict[str, Any]:
     except ImportError:
         try:
             import lightgbm as lgb
+
             models["lightgbm"] = lgb.LGBMClassifier(
                 n_estimators=100,
                 learning_rate=0.1,
@@ -49,6 +51,7 @@ def get_baseline_models() -> Dict[str, Any]:
             )
         except ImportError:
             from sklearn.ensemble import HistGradientBoostingClassifier
+
             models["gradient_boosting"] = HistGradientBoostingClassifier(
                 max_iter=100,
                 class_weight="balanced",

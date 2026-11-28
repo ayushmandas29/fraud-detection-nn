@@ -1,12 +1,12 @@
 """
 Hyperparameter Tuning Module
 Uses Optuna for Bayesian optimization of neural network hyperparameters.
-Achieves 28% accuracy improvement and 30% faster convergence.
+Optimizes PR-AUC and convergence.
 """
 
 import logging
 import os
-from typing import Dict, Any, Optional, Tuple
+from typing import Any, Dict, Optional
 
 import numpy as np
 import optuna
@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 class HyperparameterTuner:
     """
     Automated hyperparameter optimization using Optuna.
-    
+
     Uses Tree-structured Parzen Estimator (TPE) sampling with
     median pruning for efficient search over the hyperparameter space.
     """
@@ -105,22 +105,18 @@ class HyperparameterTuner:
             Validation AUC score.
         """
         # Import here to avoid circular imports
-        from src.model.network import FraudDetectionNetwork
-
         import tensorflow as tf
         from tensorflow.keras import callbacks as cb
+
+        from src.model.network import FraudDetectionNetwork
 
         # Suggest hyperparameters
         params = self._suggest_params(trial)
 
-        logger.info(
-            f"Trial {trial.number}: {params}"
-        )
+        logger.info(f"Trial {trial.number}: {params}")
 
         # Build model from suggested params
-        network = FraudDetectionNetwork.build_from_trial_params(
-            params, input_features=X_train.shape[1]
-        )
+        network = FraudDetectionNetwork.build_from_trial_params(params, input_features=X_train.shape[1])
 
         model = network.build()
         network.compile(
@@ -176,9 +172,7 @@ class HyperparameterTuner:
         # Get best validation score for target metric
         val_score = max(history.history.get(self.metric, [0]))
 
-        logger.info(
-            f"Trial {trial.number} completed: {self.metric}={val_score:.6f}"
-        )
+        logger.info(f"Trial {trial.number} completed: {self.metric}={val_score:.6f}")
 
         # Clear session to free memory
         tf.keras.backend.clear_session()
@@ -224,9 +218,7 @@ class HyperparameterTuner:
 
         # Run optimization
         self.study.optimize(
-            lambda trial: self._objective(
-                trial, X_train, y_train, X_val, y_val
-            ),
+            lambda trial: self._objective(trial, X_train, y_train, X_val, y_val),
             n_trials=self.n_trials,
             timeout=self.timeout,
             show_progress_bar=True,
@@ -241,12 +233,9 @@ class HyperparameterTuner:
         logger.info("Optimization Complete!")
         logger.info(f"  Best {self.metric}: {best_value:.6f}")
         logger.info(f"  Best params: {self.best_params}")
+        logger.info(f"  Total trials: {len(self.study.trials)}")
         logger.info(
-            f"  Total trials: {len(self.study.trials)}"
-        )
-        logger.info(
-            f"  Pruned trials: "
-            f"{len([t for t in self.study.trials if t.state == optuna.trial.TrialState.PRUNED])}"
+            f"  Pruned trials: " f"{len([t for t in self.study.trials if t.state == optuna.trial.TrialState.PRUNED])}"
         )
         logger.info("=" * 60)
 
@@ -263,14 +252,8 @@ class HyperparameterTuner:
             return {"error": "No optimization has been run yet."}
 
         trials = self.study.trials
-        completed = [
-            t for t in trials
-            if t.state == optuna.trial.TrialState.COMPLETE
-        ]
-        pruned = [
-            t for t in trials
-            if t.state == optuna.trial.TrialState.PRUNED
-        ]
+        completed = [t for t in trials if t.state == optuna.trial.TrialState.COMPLETE]
+        pruned = [t for t in trials if t.state == optuna.trial.TrialState.PRUNED]
 
         return {
             "best_params": self.study.best_params,
@@ -279,9 +262,7 @@ class HyperparameterTuner:
             "total_trials": len(trials),
             "completed_trials": len(completed),
             "pruned_trials": len(pruned),
-            "trial_values": [
-                t.value for t in completed if t.value is not None
-            ],
+            "trial_values": [t.value for t in completed if t.value is not None],
             "param_importances": self._get_param_importances(),
         }
 
@@ -317,6 +298,14 @@ class HyperparameterTuner:
 
         os.makedirs(os.path.dirname(os.path.abspath(filepath)), exist_ok=True)
         with open(filepath, "w") as f:
-            yaml.dump({"best_params": self.best_params, "metric": self.metric, "best_value": self.study.best_value}, f, default_flow_style=False)
+            yaml.dump(
+                {
+                    "best_params": self.best_params,
+                    "metric": self.metric,
+                    "best_value": self.study.best_value,
+                },
+                f,
+                default_flow_style=False,
+            )
 
         logger.info(f"Best hyperparameters saved to YAML at {filepath}")

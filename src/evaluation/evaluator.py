@@ -4,24 +4,22 @@ Comprehensive evaluation with cost-sensitive metrics, threshold tuning,
 and detailed classification reporting for fraud detection.
 """
 
-import os
-import logging
 import json
-from typing import Dict, Any, Optional, Tuple, List
+import logging
+import os
+from typing import Any, Dict, List, Optional
 
 import numpy as np
 from sklearn.metrics import (
     accuracy_score,
+    average_precision_score,
+    brier_score_loss,
+    classification_report,
+    confusion_matrix,
+    f1_score,
     precision_score,
     recall_score,
-    f1_score,
     roc_auc_score,
-    average_precision_score,
-    confusion_matrix,
-    classification_report,
-    precision_recall_curve,
-    roc_curve,
-    brier_score_loss,
 )
 
 logger = logging.getLogger(__name__)
@@ -30,7 +28,7 @@ logger = logging.getLogger(__name__)
 class ModelEvaluator:
     """
     Comprehensive model evaluation for fraud detection.
-    
+
     Computes standard classification metrics plus cost-sensitive
     metrics that account for the financial impact of false negatives
     (missed fraud) vs false positives (false alarms).
@@ -47,10 +45,13 @@ class ModelEvaluator:
         self.threshold = config.get("threshold", 0.5)
         self.threshold_tuning = config.get("threshold_tuning", True)
         self.threshold_path = config.get("threshold_path", "reports/threshold.json")
-        self.cost_matrix = config.get("cost_matrix", {
-            "false_positive_cost": 10,
-            "false_negative_cost": 122,  # realistic placeholder (~avg fraud transaction amount)
-        })
+        self.cost_matrix = config.get(
+            "cost_matrix",
+            {
+                "false_positive_cost": 10,
+                "false_negative_cost": 122,  # realistic placeholder (~avg fraud transaction amount)
+            },
+        )
         self.reports_path = config.get("reports_path", "reports/")
 
     def tune_threshold_on_validation(
@@ -61,7 +62,7 @@ class ModelEvaluator:
     ) -> float:
         """
         Tune decision threshold strictly on validation data to prevent data leakage.
-        
+
         Args:
             y_val: Validation true labels.
             y_val_proba: Model predicted probabilities on validation set.
@@ -78,13 +79,17 @@ class ModelEvaluator:
         if out_path:
             os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
             with open(out_path, "w") as f:
-                json.dump({
-                    "threshold": round(self.threshold, 4),
-                    "tuned_on": "validation",
-                    "metric": "cost_minimization",
-                    "fp_cost": self.cost_matrix["false_positive_cost"],
-                    "fn_cost": self.cost_matrix["false_negative_cost"],
-                }, f, indent=2)
+                json.dump(
+                    {
+                        "threshold": round(self.threshold, 4),
+                        "tuned_on": "validation",
+                        "metric": "cost_minimization",
+                        "fp_cost": self.cost_matrix["false_positive_cost"],
+                        "fn_cost": self.cost_matrix["false_negative_cost"],
+                    },
+                    f,
+                    indent=2,
+                )
             logger.info(f"Optimal threshold saved to {out_path}")
 
         return self.threshold
@@ -135,20 +140,12 @@ class ModelEvaluator:
         y_pred = (y_pred_proba >= self.threshold).astype(int)
 
         # Compute metrics
-        results = {}
+        results: Dict[str, Any] = {}
         results["threshold"] = float(self.threshold)
-        results["classification_metrics"] = self._compute_classification_metrics(
-            y_test, y_pred, y_pred_proba
-        )
-        results["confusion_matrix"] = self._compute_confusion_matrix(
-            y_test, y_pred
-        )
-        results["cost_analysis"] = self._compute_cost_analysis(
-            y_test, y_pred
-        )
-        results["classification_report"] = classification_report(
-            y_test, y_pred, target_names=["Legitimate", "Fraud"]
-        )
+        results["classification_metrics"] = self._compute_classification_metrics(y_test, y_pred, y_pred_proba)
+        results["confusion_matrix"] = self._compute_confusion_matrix(y_test, y_pred)
+        results["cost_analysis"] = self._compute_cost_analysis(y_test, y_pred)
+        results["classification_report"] = classification_report(y_test, y_pred, target_names=["Legitimate", "Fraud"])
 
         # Log results
         self._log_results(results)
@@ -180,9 +177,7 @@ class ModelEvaluator:
         # Specificity (true negative rate)
         tn, fp, fn, tp = confusion_matrix(y_true, y_pred).ravel()
         metrics["specificity"] = float(tn / (tn + fp)) if (tn + fp) > 0 else 0.0
-        metrics["negative_predictive_value"] = (
-            float(tn / (tn + fn)) if (tn + fn) > 0 else 0.0
-        )
+        metrics["negative_predictive_value"] = float(tn / (tn + fn)) if (tn + fn) > 0 else 0.0
 
         return metrics
 
@@ -263,10 +258,7 @@ class ModelEvaluator:
                 min_cost = total_cost
                 best_threshold = t
 
-        logger.info(
-            f"Threshold tuning: optimal={best_threshold:.4f}, "
-            f"min_cost=${min_cost:,.0f}"
-        )
+        logger.info(f"Threshold tuning: optimal={best_threshold:.4f}, " f"min_cost=${min_cost:,.0f}")
 
         return float(best_threshold)
 
@@ -316,13 +308,8 @@ class ModelEvaluator:
             filepath = os.path.join(self.reports_path, "evaluation_report.json")
 
         # Remove non-serializable classification report string
-        serializable = {
-            k: v for k, v in results.items()
-            if k != "classification_report"
-        }
-        serializable["classification_report_text"] = results.get(
-            "classification_report", ""
-        )
+        serializable = {k: v for k, v in results.items() if k != "classification_report"}
+        serializable["classification_report_text"] = results.get("classification_report", "")
 
         with open(filepath, "w") as f:
             json.dump(serializable, f, indent=2, default=str)
@@ -344,7 +331,10 @@ class ModelEvaluator:
         Returns:
             Formatted comparison table string.
         """
-        header = f"{'Model':<20} {'Accuracy':<10} {'Precision':<10} {'Recall':<10} {'F1':<10} {'AUC-ROC':<10} {'Savings':<15}"
+        header = (
+            f"{'Model':<20} {'Accuracy':<10} {'Precision':<10} "
+            f"{'Recall':<10} {'F1':<10} {'AUC-ROC':<10} {'Savings':<15}"
+        )
         separator = "-" * len(header)
 
         lines = [separator, header, separator]

@@ -2,11 +2,12 @@
 Tests for evaluator, temporal split logic, and threshold tuning.
 """
 
-import os
 import json
-import pytest
+import os
+
 import numpy as np
 import pandas as pd
+import pytest
 
 from src.data.data_loader import DataLoader
 from src.evaluation.evaluator import ModelEvaluator
@@ -21,7 +22,7 @@ class TestTemporalSplit:
         n_features = 5
         X_data = np.random.randn(n_samples, n_features)
         time_col = np.linspace(0, 100000, n_samples)
-        
+
         cols = [f"V{i}" for i in range(1, n_features)] + ["Time"]
         df = pd.DataFrame(X_data, columns=cols)
         df["Time"] = time_col
@@ -73,14 +74,14 @@ class TestEvaluatorThresholdTuning:
         # Synthetic validation predictions
         y_val = np.array([0] * 900 + [1] * 100)
         # Fraud probabilities: legit mostly low, fraud mostly high
-        y_val_proba = np.concatenate([
-            np.random.beta(0.5, 5.0, size=900),
-            np.random.beta(5.0, 1.0, size=100),
-        ])
-
-        tuned_t = evaluator.tune_threshold_on_validation(
-            y_val, y_val_proba, save_path=thresh_file
+        y_val_proba = np.concatenate(
+            [
+                np.random.beta(0.5, 5.0, size=900),
+                np.random.beta(5.0, 1.0, size=100),
+            ]
         )
+
+        tuned_t = evaluator.tune_threshold_on_validation(y_val, y_val_proba, save_path=thresh_file)
 
         assert 0.01 <= tuned_t <= 0.99
         assert os.path.exists(thresh_file)
